@@ -2,7 +2,7 @@
  * 方法类别: 规则与状态机
  * 核心思路: 争夺星核和补给前，比较短距离移动中的炮弹、爆炸和受瞄准风险。
  * 数据与训练: 只使用比赛提供的观察；没有训练参数。
- * 本版改动: 击杀最后对手仍会落后时，在血量和时间允许的情况下先争取星核。
+ * 本版改动: 延后落败的终结射击时，无星核的等待必须给下一次刷新留出拾取时间。
 END */
 // Based on the official Controller example for AGX tank rsi-tank-3.1.
 // https://agx.cool/#/docs/tank
@@ -359,7 +359,12 @@ function finishTargetToSpare(me, game, rivals) {
   const starsNeeded = Math.ceil(deficit / 2);
   // Allow the required 50-tick spawn intervals plus one interval for travel.
   // This is a time budget, not a prediction that the stars will be collected.
-  if (1200 - game.tick <= 50 * (starsNeeded + 1)) return null;
+  const deadline = 1200 - 50 * (starsNeeded + 1);
+  if (game.tick >= deadline) return null;
+  // With no observed star, do not wait until the same time gate expires.
+  // Observations precede the tick update, so a check on this tick still counts.
+  const nextStarCheck = Math.ceil(game.tick / 50) * 50;
+  if (!game.pickups.some(p => p.kind === 'star') && nextStarCheck >= deadline) return null;
   return last.seat;
 }
 

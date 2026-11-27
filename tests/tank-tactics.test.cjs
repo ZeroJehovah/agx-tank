@@ -77,6 +77,29 @@ test('retain the finishing shot when too little time remains for the needed star
   assert(types(agent()(finishSnapshot({ tick: 1100 }))).includes('fire'));
 });
 
+test('do not postpone a shot when the empty-field wait reaches the scoring deadline', () => {
+  const out = agent()(finishSnapshot({ tick: 951, pickups: [] }));
+  // Three stars needed: the existing time gate closes at tick 1000,
+  // exactly when the next empty-field spawn check would occur.
+  assert(types(out).includes('fire'));
+});
+
+test('allow a current-tick spawn check before the scoring deadline', () => {
+  const out = agent()(finishSnapshot({ tick: 950, pickups: [] }));
+  // The observation has no star yet, but tick 950 has not been updated.
+  assert(!types(out).includes('fire'));
+});
+
+test('allow an empty-field wait when a later pickup window remains', () => {
+  const out = agent()(finishSnapshot({ tick: 949, pickups: [] }));
+  assert(!types(out).includes('fire'));
+});
+
+test('a current star still permits postponing inside the original time gate', () => {
+  const out = agent()(finishSnapshot({ tick: 951 }));
+  assert(!types(out).includes('fire'));
+});
+
 test('a respawning opponent means this kill will not end the match', () => {
   const o = finishSnapshot();
   o.board[1] = [1, 13, 1, 0];
