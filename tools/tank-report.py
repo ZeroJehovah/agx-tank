@@ -120,7 +120,7 @@ def game_summary(trace):
     final = next(t for t in frames[-1]["state"]["tanks"] if t["seat"] == seat)
     rejected = Counter()
     pickups, skills = Counter(), Counter()
-    shell_hits = hit_events_taken = 0
+    shell_hits = hit_events_taken = shield_blocks = shield_absorbed = 0
     shots, terminal = set(), {}
     eliminated_at = None
     for row in replay["streams"]["public_events"]:
@@ -144,6 +144,9 @@ def game_summary(trace):
             pickups[e["kind"]] += 1
         elif e["type"] == "skill" and e.get("seat") == seat:
             skills[e["kind"]] += 1
+        elif e["type"] == "shield_block" and e.get("target") == seat:
+            shield_blocks += 1
+            shield_absorbed += e["absorbed"]
         elif e["type"] == "eliminated" and e.get("seat") == seat:
             eliminated_at = row["frame"]
     return {
@@ -153,6 +156,7 @@ def game_summary(trace):
         "shots": len(shots), "shot_outcomes": dict(sorted(Counter(terminal.get(s, "unresolved") for s in shots).items())),
         "shell_hit_events_dealt": shell_hits, "hit_events_taken": hit_events_taken, "rejected": dict(rejected),
         "pickups": dict(sorted(pickups.items())), "skills": dict(sorted(skills.items())),
+        "shield_blocks": shield_blocks, "shield_absorbed": shield_absorbed,
     }
 
 
@@ -182,6 +186,7 @@ def main():
             "mean_lives": round(sum(g["lives"] for g in games) / n, 3),
             "mean_repair_pickups": round(sum(g["pickups"].get("repair", 0) for g in games) / n, 3),
             "mean_shield_uses": round(sum(g["skills"].get("shield", 0) for g in games) / n, 3),
+            "mean_shield_absorbed": round(sum(g["shield_absorbed"] for g in games) / n, 3),
             "mean_survival_ticks": round(sum(g["eliminated_at"] if g["eliminated_at"] is not None
                                              else g["steps"] for g in games) / n, 3),
             "shots": shots,
