@@ -226,13 +226,41 @@ test('queue shield after cooldown ends while the current move locks the body', (
   assert.equal(out.commands[0].dir, o.me.turret);
 });
 
-test('predict the shot after both the cooldown delay and shield command', () => {
+test('aim during the last cooldown tick and predict the shot after shield', () => {
   const o = shieldCoolingOneTick({ turret: 0 });
   o.rivals = [{ seat: 2, x: 8.5, y: 5.5, cell: [8, 5], moving: false,
     hull: 3, turret: 0, hp: 2, effects: {} }];
   const out = agent()(o);
-  assert.deepEqual(types(out), ['aim', 'skill', 'aim', 'fire']);
-  assert.equal(out.commands[2].dir, 7);
+  assert.deepEqual(types(out), ['aim', 'skill', 'fire']);
+  assert.equal(out.commands[0].dir, 7);
+});
+
+const delayedShieldFixture = JSON.parse(fs.readFileSync(path.join(__dirname,
+  'fixtures/delayed-shield-preaim.json'), 'utf8'));
+
+test('use the cooldown tick to aim at the visible moving rival before shielding', () => {
+  const o = structuredClone(delayedShieldFixture.observation);
+  const out = agent()(o);
+  assert.deepEqual(Array.from(out.commands, c => [c.type, c.dir]),
+    [['aim', 2], ['skill', undefined], ['fire', undefined]]);
+  // The shield still executes when its observed one-tick cooldown ends.
+  // The shot can then launch at 736 instead of wasting a second aim at 736.
+});
+
+test('an already aligned gun keeps its firing time after delayed shield', () => {
+  const o = structuredClone(delayedShieldFixture.observation);
+  o.me.turret = 2;
+  const out = agent()(o);
+  assert.deepEqual(types(out), ['aim', 'skill', 'fire']);
+  assert.equal(out.commands[0].dir, 2);
+});
+
+test('preparing a delayed shield does not fire a cooling gun', () => {
+  const o = structuredClone(delayedShieldFixture.observation);
+  o.me.fireCd = 1;
+  const out = agent()(o);
+  assert(!types(out).includes('fire'));
+  assert.equal(types(out).indexOf('skill'), 1);
 });
 
 test('do not schedule shield before a longer cooldown has finished', () => {

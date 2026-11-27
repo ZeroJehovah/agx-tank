@@ -2,7 +2,7 @@
  * 方法类别: 规则与状态机
  * 核心思路: 争夺星核和补给前，比较短距离移动中的炮弹、爆炸和受瞄准风险。
  * 数据与训练: 只使用比赛提供的观察；没有训练参数。
- * 本版改动: 低血移动中护盾只剩一拍冷却时，用炮塔指令把开盾排到下一拍。
+ * 本版改动: 用护盾冷却最后一拍提前瞄准，并按盾后的实际发射时间选炮线。
 END */
 // Based on the official Controller example for AGX tank rsi-tank-3.1.
 // https://agx.cool/#/docs/tank
@@ -74,7 +74,7 @@ function muzzleAt(me, move, delay) {
   return [move.cx - dx, move.cy - dy];
 }
 
-function attackOptions(me, game, rivals, prefix = 0) {
+function attackOptions(me, game, rivals, prefix = 0, preAim = false) {
   let best = null, aimed = null;
   if (me.ammo < 1 || me.fireCd !== 0 || !rivals.length) return {best, aimed};
   const own = committedMove(me);
@@ -88,7 +88,8 @@ function attackOptions(me, game, rivals, prefix = 0) {
   });
   if (!targets.length) return {best, aimed};
   for (let dir = 0; dir < DIRS8.length; dir++) {
-    const [dx, dy] = DIRS8[dir], delay = prefix + Number(dir !== me.turret);
+    // preAim means the prefix already contains an aim at the chosen direction.
+    const [dx, dy] = DIRS8[dir], delay = prefix + Number(!preAim && dir !== me.turret);
     const [x0, y0] = muzzleAt(me, own, delay);
     // Diagonal shells cover sqrt(2) tiles per tick; keep the same distance limit.
     const reach = 2 * clearRay(game, x0, y0, dx, dy, dx !== 0 && dy !== 0 ? 10 : 14);
@@ -385,6 +386,7 @@ function onIdle(me, rivals, game) {
   let dir = intent.dir;
   let shielding = false;
   let shieldDelay = 0;
+  let preparedShieldShot = null;
   let intercept = null;
   if (rivals.length || game.shells.length || blasts.bombs.length) {
     const shells = shellRays(me, game), rays = aimRays(game, rivals);
@@ -420,9 +422,11 @@ function onIdle(me, rivals, game) {
         committedMove(me).remaining > 1 && best.hpLoss === 0 &&
         imminentReaction(me, game, rivals, dir)) {
       // A body wait can share a tick with skill. Two turret commands cannot:
-      // aim keeps our heading and queues shield after this tick's cooldown.
-      // The ongoing move locks the body through both commands anyway.
-      me.aim(me.turret);
+      // Aim can prepare a shot while shield waits for this tick's cooldown.
+      // Score that shot at its actual launch delay: aim, shield, then fire.
+      // The ongoing move locks the body through both prefix commands anyway.
+      if (dir === null) preparedShieldShot = attackOptions(me, game, rivals, 2, true).best;
+      me.aim(preparedShieldShot ? preparedShieldShot.dir : me.turret);
       me.useSkill();
       shielding = true;
       shieldDelay = 1;
@@ -442,9 +446,9 @@ function onIdle(me, rivals, game) {
     me.face(dir); me.go(); return;
   }
   if (intercept || intent.shoot || (!intent.escaping && (intent.dir !== null || shielding))) {
-    const shot = intercept || (shielding ? attackOptions(me, game, rivals, shieldDelay + 1).best : attacks.best);
+    const shot = preparedShieldShot || intercept || (shielding ? attackOptions(me, game, rivals, shieldDelay + 1).best : attacks.best);
     if (shot) {
-      if (me.turret !== shot.dir) me.aim(shot.dir);
+      if (me.turret !== shot.dir && shot !== preparedShieldShot) me.aim(shot.dir);
       me.fire();
       return;
     }
