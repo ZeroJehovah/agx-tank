@@ -122,6 +122,7 @@ def game_summary(trace):
     pickups, skills = Counter(), Counter()
     shell_hits = hit_events_taken = shield_blocks = shield_absorbed = 0
     shots, terminal = set(), {}
+    enemy_hit_shells, self_hit_shells = set(), set()
     eliminated_at = None
     for row in replay["streams"]["public_events"]:
         e = row["event"]
@@ -132,6 +133,7 @@ def game_summary(trace):
             hit_events_taken += e.get("target") == seat
             if e.get("source") == "shell" and e.get("id") in shots:
                 terminal[e["id"]] = "hit"
+                (self_hit_shells if e.get("target") == seat else enemy_hit_shells).add(e["id"])
         elif e["type"] == "blocked" and e["shell_id"] in shots:
             terminal[e["shell_id"]] = "blocked"
         elif e["type"] == "clash":
@@ -154,6 +156,7 @@ def game_summary(trace):
         "calls": calls, "faults": result["faults"][seat], "steps": result["steps"], "eliminated_at": eliminated_at,
         **{k: final[k] for k in ("lives", "kills", "stars", "score")},
         "shots": len(shots), "shot_outcomes": dict(sorted(Counter(terminal.get(s, "unresolved") for s in shots).items())),
+        "enemy_shell_hits": len(enemy_hit_shells), "self_shell_hits": len(self_hit_shells),
         "shell_hit_events_dealt": shell_hits, "hit_events_taken": hit_events_taken, "rejected": dict(rejected),
         "pickups": dict(sorted(pickups.items())), "skills": dict(sorted(skills.items())),
         "shield_blocks": shield_blocks, "shield_absorbed": shield_absorbed,
@@ -177,6 +180,7 @@ def main():
         n = len(games)
         shots = sum(g["shots"] for g in games)
         hits = sum(g["shot_outcomes"].get("hit", 0) for g in games)
+        enemy_hits = sum(g["enemy_shell_hits"] for g in games)
         totals[sha] = {
             "matches": n,
             "mean_rank": round(sum(g["rank"] for g in games) / n, 3),
@@ -192,6 +196,9 @@ def main():
             "shots": shots,
             "shell_hits": hits,
             "shell_hit_rate": round(hits / shots, 4) if shots else None,
+            "enemy_shell_hits": enemy_hits,
+            "self_shell_hits": sum(g["self_shell_hits"] for g in games),
+            "enemy_shell_hit_rate": round(enemy_hits / shots, 4) if shots else None,
             "eliminations": sum(g["eliminated_at"] is not None for g in games),
             "faults": sum(g["faults"] for g in games),
             "fire_cooldown_rejections": sum(g["rejected"].get("fire:fire_cooldown", 0) for g in games),
