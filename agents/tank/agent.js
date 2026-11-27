@@ -2,7 +2,7 @@
  * 方法类别: 规则与状态机
  * 核心思路: 争夺星核和补给前，比较短距离移动中的炮弹、爆炸和受瞄准风险。
  * 数据与训练: 只使用比赛提供的观察；没有训练参数。
- * 本版改动: 按开火时的炮口格和目标实际位移判定射击，保留可验证的来弹拦截。
+ * 本版改动: 低血且护盾冷却时，起步前检查敌方转炮和再走一格后可能形成的炮线。
 END */
 // Based on the official Controller example for AGX tank rsi-tank-3.1.
 // https://agx.cool/#/docs/tank
@@ -231,7 +231,55 @@ function aimExposure(x, y, t, rays) {
   return aim;
 }
 
-function risk(me, dir, shells, rays, blasts) {
+// At one HP, consider a new shot from a visible enemy, not just its current aim.
+// These lanes are a preference, not damage: we don't observe enemy cooldowns.
+function reactionRays(game, rivals) {
+  const rays = [];
+  for (const r of rivals) {
+    const move = committedMove(r, true);
+    function add(x, y, ready, confidence, lastLaunch = LOOK_TICKS) {
+      for (let d = 0; d < 8; d++) {
+        const fireAt = Math.max(ready, d === r.turret ? 1 : 2);
+        if (fireAt > lastLaunch) continue;
+        const [dx, dy] = DIRS8[d], norm = dx * dx + dy * dy;
+        const reach = clearRay(game, x, y, dx, dy, 2 * (LOOK_TICKS - fireAt + 1));
+        if (reach > 0) rays.push({x, y, dx, dy, norm, reach, fireAt, lastLaunch, confidence});
+      }
+    }
+    if (move.remaining > 1) {
+      const [x, y] = muzzleAt(r, move, 0);
+      add(x, y, 1, 1, move.remaining - 1);
+    }
+    add(move.cx, move.cy, Math.max(1, move.remaining), 1);
+    // One hypothetical extra step can open a lane at the end of our own move.
+    for (let h = 0; h < 4; h++) {
+      const [dx, dy] = DIRS4[h], x = move.cx + dx, y = move.cy + dy;
+      const start = move.remaining + turns(r.hull, h);
+      const ticks = r.effects?.boost > start + 1 ? 2 : 3;
+      const ready = start + ticks;
+      if (ready < LOOK_TICKS && game.passable(Math.floor(x), Math.floor(y))) add(x, y, ready, 0.55);
+    }
+  }
+  return rays;
+}
+
+function reactionExposure(x, y, tick, rays) {
+  let best = 0;
+  for (const r of rays) {
+    if (tick < r.fireAt) continue;
+    const ux = x - r.x, uy = y - r.y;
+    const along = (ux * r.dx + uy * r.dy) / r.norm;
+    const cross = ux * r.dy - uy * r.dx;
+    if (along < 0.2 || along > r.reach + 0.1 || cross * cross > SHOT_CONTACT_RADIUS2 * r.norm) continue;
+    const flight = Math.max(1, Math.ceil(along - 0.35));
+    if (r.fireAt + flight - 1 > tick || r.lastLaunch + Math.ceil(along + 0.35) - 1 < tick) continue;
+    const distance = along * Math.sqrt(r.norm);
+    best = Math.max(best, r.confidence * (distance <= 2.5 ? 1.25 : distance <= 4.5 ? 0.9 : 0.65));
+  }
+  return best;
+}
+
+function risk(me, dir, shells, rays, blasts, response = []) {
   const points = motion(me, dir), hits = [];
   for (const s of shells) {
     for (let i = 0; i <= s.samples; i++) {
@@ -257,16 +305,20 @@ function risk(me, dir, shells, rays, blasts) {
     hpLoss += power - absorbed;
     if (power > absorbed) firstHit = Math.min(firstHit, t);
   }
-  let exposure = 0;
+  let exposure = 0, responseRisk = 0;
   for (let t = 1; t <= LOOK_TICKS; t++) {
     if (t < guard) continue;
     const [x, y] = points[t * 2];
     exposure += aimExposure(x, y, t, rays) * (t < shield && shieldHp > 0 ? 0.5 : 1);
+    if (response.length) {
+      const possible = reactionExposure(x, y, t, response);
+      responseRisk += 2.7 * possible / LOOK_TICKS + (t === LOOK_TICKS ? 0.35 * possible : 0);
+    }
   }
   exposure /= LOOK_TICKS;
   const healthWeight = me.hp <= 1 ? 2.4 : me.hp === 2 ? 1.45 : 0.85;
   return {
-    cost: hpLoss * 5 + shieldLoss * 0.25 + (hpLoss >= me.hp ? 5 : 0) + exposure * healthWeight,
+    cost: hpLoss * 5 + shieldLoss * 0.25 + (hpLoss >= me.hp ? 5 : 0) + exposure * healthWeight + responseRisk,
     hpLoss, firstHit, exposure,
   };
 }
@@ -315,7 +367,8 @@ function onIdle(me, rivals, game) {
   let intercept = null;
   if (rivals.length || game.shells.length || blasts.bombs.length) {
     const shells = shellRays(me, game), rays = aimRays(game, rivals);
-    let best = risk(me, dir, shells, rays, blasts);
+    const response = me.hp === 1 && !me.shieldHp && me.skillCd > 0 ? reactionRays(game, rivals) : [];
+    let best = risk(me, dir, shells, rays, blasts, response);
     let bestCost = best.cost;
     if (bestCost > 0.4) {
       for (const next of [null, 0, 1, 2, 3]) {
@@ -330,7 +383,7 @@ function onIdle(me, rivals, game) {
           }
           penalty += 0.12 * turns(me.hull, next);
         } else if (intent.escaping) penalty += 1.5;
-        const danger = risk(me, next, shells, rays, blasts);
+        const danger = risk(me, next, shells, rays, blasts, response);
         if (danger.cost + penalty < bestCost) {
           dir = next; best = danger; bestCost = danger.cost + penalty;
         }

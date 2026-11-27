@@ -121,6 +121,30 @@ test('leave a close enemy firing lane laterally at one HP while reloading', () =
   assert([1, 3].includes(nextBodyDirection(agent()(o), o.me.hull)));
 });
 
+function repairInReactionLane(me, blocks = [], rival = {}) {
+  return snapshot({
+    me: { hp: 1, skillCd: 30, fireCd: 2, hull: 1, ...me },
+    rivals: [{ seat: 2, x: 12.5, y: 11.5, cell: [12, 11], moving: false, hull: 2, turret: 2, ...rival }],
+    pickups: [['repair', 11.5, 10.5]],
+    blocks,
+  });
+}
+
+test('with one HP, avoid moving into an enemy lane that needs just one turret turn', () => {
+  const o = repairInReactionLane({});
+  assert.notEqual(nextBodyDirection(agent()(o), o.me.hull), 1);
+});
+
+test('a ready shield keeps the nearby repair route available', () => {
+  const o = repairInReactionLane({ skillCd: 0 });
+  assert.equal(nextBodyDirection(agent()(o), o.me.hull), 1);
+});
+
+test('use the repair route when steel blocks the predicted enemy shot', () => {
+  const o = repairInReactionLane({}, [[12, 11, 's']], { x: 13.5, y: 12.5, cell: [13, 12] });
+  assert.equal(nextBodyDirection(agent()(o), o.me.hull), 1);
+});
+
 test('leave a diagonal shell line without spending shield when an exit is fast enough', () => {
   const o = snapshot({ me: { hull: 1 }, shells: [[6.5, 6.5, 3, 2]] });
   const out = agent()(o);
