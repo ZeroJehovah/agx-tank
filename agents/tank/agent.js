@@ -2,7 +2,7 @@
  * 方法类别: 规则与状态机
  * 核心思路: 争夺星核和补给前，比较短距离移动中的炮弹、爆炸和受瞄准风险。
  * 数据与训练: 只使用比赛提供的观察；没有训练参数。
- * 本版改动: 用合法历史观测保留短期遮挡来弹，清理应可见却消失的预测，仅作为走位偏好。
+ * 本版改动:依据自己的受击事件与已承诺移动，清理反弹记忆中已经命中的炮弹。
 END */
 // Based on the official Controller example for AGX tank rsi-tank-3.1.
 // https://agx.cool/#/docs/tank
@@ -174,7 +174,7 @@ function shellRays(me, game) {
 // A missing shell may have hit something unseen. Keep its path as a possible
 // hazard only; public replay IDs, projectile kind and prior bounce count are
 // not observations and must never enter this tracker.
-let shellMemoryTick = null, shellMemoryTerrain = null, shellMemoryTracks = [];
+let shellMemoryTick = null, shellMemoryTerrain = null, shellMemoryTracks = [], shellMemoryOwn = null;
 const shellKey = s => [s.x, s.y, s.dir, s.owner].join(',');
 
 function advanceMemoryShell(game, s) {
@@ -228,15 +228,26 @@ function memoryPositionVisible(me, game, s) {
 function rememberShells(me, game) {
   if (shellMemoryTick === null || game.tick <= shellMemoryTick || shellMemoryTerrain !== game.map) {
     shellMemoryTracks = [];
+    shellMemoryOwn = null;
     shellMemoryTick = game.tick;
   }
   const visible = new Set(game.shells.map(shellKey)), hidden = [], matchedBounces = new Map();
+  const hitOwners = new Set((me.events || []).filter(e => e.type === 'hit_taken' && e.b === 1).map(e => e.a));
   for (const previous of shellMemoryTracks) {
     if (game.tick - previous.seen > 16) continue;
     const s = {...previous};
     let alive = true;
+    // A one-point hit and an intersection during the already committed move
+    // retire a previously visible shell. Later body commands are unknown here.
+    const confirmedHit = shellMemoryOwn && shellMemoryOwn.deaths === me.deaths &&
+      previous.seen === shellMemoryTick && hitOwners.has(previous.owner);
     for (let i = 0; i < 2 * (game.tick - shellMemoryTick); i++) {
       if (!advanceMemoryShell(game, s)) { alive = false; break; }
+      const tick = Math.floor(i / 2) + 1;
+      if (confirmedHit && tick <= shellMemoryOwn.move.remaining) {
+        const [x, y] = targetAt(shellMemoryOwn, shellMemoryOwn.move, tick);
+        if ((x - s.x) ** 2 + (y - s.y) ** 2 < 0.25) { alive = false; break; }
+      }
     }
     if (!alive) continue;
     const id = shellKey(s);
@@ -253,6 +264,7 @@ function rememberShells(me, game) {
     .map(s => ({...s, bounces: matchedBounces.get(shellKey(s)) ?? 0, seen: game.tick}))).slice(-64);
   shellMemoryTick = game.tick;
   shellMemoryTerrain = game.map;
+  shellMemoryOwn = {x: me.x, y: me.y, deaths: me.deaths, move: committedMove(me)};
   return hidden.map(s => {
     const future = {...s}, points = [[s.x, s.y]];
     for (let i = 1; i <= SAMPLES; i++) {

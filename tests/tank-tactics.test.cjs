@@ -24,6 +24,63 @@ function snapshot({ me = {}, rivals = [], shells = [], pickups = [], bombs = [],
 
 const types = out => Array.from(out.commands, c => c.type);
 
+function hitMemoryWindow() {
+  const source = fs.readFileSync(file, 'utf8');
+  const api = new vm.Script(source + '\n({act, tracks: () => shellMemoryTracks})').runInNewContext({});
+  const observations = JSON.parse(fs.readFileSync(
+    path.join(__dirname, 'fixtures/own-hit-memory-observations.json'), 'utf8')).observations;
+  return { api, observations };
+}
+
+test('retire a visible shell that struck the committed move and was reported as a hit', () => {
+  const { api, observations: [before, after, later] } = hitMemoryWindow();
+  api.act(before);
+  assert(api.tracks().some(s => s.owner === 1));
+  api.act(after);
+  assert(!api.tracks().some(s => s.owner === 1));
+  assert.deepEqual(types(api.act(later)), ['wait']);
+});
+
+test('a projected self-contact alone does not erase an occluded shell', () => {
+  const { api, observations: [before, after] } = hitMemoryWindow();
+  api.act(before);
+  after.events = [];
+  api.act(after);
+  assert(api.tracks().some(s => s.owner === 1));
+});
+
+test('a hit from a different owner cannot retire the remembered shell', () => {
+  const { api, observations: [before, after] } = hitMemoryWindow();
+  api.act(before);
+  after.events = [['hit_taken', 0, 1]];
+  api.act(after);
+  assert(api.tracks().some(s => s.owner === 1));
+});
+
+test('a two-point hit does not identify a remembered standard shell', () => {
+  const { api, observations: [before, after] } = hitMemoryWindow();
+  api.act(before);
+  after.events = [['hit_taken', 1, 2]];
+  api.act(after);
+  assert(api.tracks().some(s => s.owner === 1));
+});
+
+test('contact after the committed move ends is insufficient to retire a shell', () => {
+  const { api, observations: [before, after] } = hitMemoryWindow();
+  before.me.x = 11.8333;
+  api.act(before);
+  api.act(after);
+  assert(api.tracks().some(s => s.owner === 1));
+});
+
+test('a previously stationary tank supplies no committed-movement contact', () => {
+  const { api, observations: [before, after] } = hitMemoryWindow();
+  Object.assign(before.me, {x: 11.5, moving: false});
+  api.act(before);
+  api.act(after);
+  assert(api.tracks().some(s => s.owner === 1));
+});
+
 function rememberedBounce({ expiry = false, mapChange = false, me = {} } = {}) {
   const act = agent();
   const o = snapshot({
