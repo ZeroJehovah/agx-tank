@@ -24,6 +24,9 @@ function snapshot({ me = {}, rivals = [], shells = [], pickups = [], bombs = [],
 
 const types = out => Array.from(out.commands, c => c.type);
 
+const committedCellFixtures = JSON.parse(fs.readFileSync(
+  path.join(__dirname, 'fixtures/committed-rival-cells.json'), 'utf8'));
+
 function nextBodyDirection(out, heading) {
   for (const c of out.commands) {
     if (c.type === 'go') return heading;
@@ -31,6 +34,47 @@ function nextBodyDirection(out, heading) {
   }
   return null;
 }
+
+for (const fixture of committedCellFixtures) {
+  test(`avoid the observed moving rival destination that blocked go at ${fixture.job.slice(0, 8)}:${fixture.tick}`, () => {
+    const o = structuredClone(fixture.observation), out = agent()(o);
+    const dir = nextBodyDirection(out, o.me.hull);
+    if (dir !== null) {
+      const [dx, dy] = [[0, -1], [1, 0], [0, 1], [-1, 0]][dir];
+      assert.notDeepEqual([o.me.cell[0] + dx, o.me.cell[1] + dy], fixture.blocked_target);
+    }
+    if (fixture.tick === 366) assert(types(out).includes('fire'));
+  });
+}
+
+function starBesideMovingRival(rival) {
+  return snapshot({
+    me: {hull: 1, ammo: 0, skillCd: 30},
+    pickups: [['star', 12.5, 10.5]],
+    rivals: [{seat: 1, x: 11.5, y: 9.8333, cell: [11, 9], moving: true,
+      hull: 2, turret: 0, hp: 3, effects: {}, ...rival}],
+  });
+}
+
+test('take another route to a star when the next tile is a moving rival destination', () => {
+  const o = starBesideMovingRival({});
+  assert.notEqual(nextBodyDirection(agent()(o), o.me.hull), 1);
+});
+
+test('a boosted rival also reserves the destination already in its current move', () => {
+  const o = starBesideMovingRival({effects: {boost: 10}});
+  assert.notEqual(nextBodyDirection(agent()(o), o.me.hull), 1);
+});
+
+test('a stationary rival in the neighboring row leaves the star route available', () => {
+  const o = starBesideMovingRival({moving: false, y: 9.5});
+  assert.equal(nextBodyDirection(agent()(o), o.me.hull), 1);
+});
+
+test('do not reserve a hypothetical second step beyond the rival current destination', () => {
+  const o = starBesideMovingRival({y: 8.8333, cell: [11, 8]});
+  assert.equal(nextBodyDirection(agent()(o), o.me.hull), 1);
+});
 
 test('fire requires a ready gun even when already lined up', () => {
   const rivals = [{ seat: 2, x: 10.5, y: 7.5, cell: [10, 7], moving: false, turret: 2 }];
