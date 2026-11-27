@@ -104,8 +104,8 @@ test('retain an aligned interception without adding an aim command', () => {
   assert.deepEqual(types(agent()(committedThreat({turret: 0}))), ['fire', 'go']);
 });
 
-test('do not fire an interception with an empty or cooling gun', () => {
-  for (const me of [{ammo: 0}, {fireCd: 1}])
+test('do not fire an interception with no ammo or cooldown beyond the next tick', () => {
+  for (const me of [{ammo: 0}, {fireCd: 2}])
     assert(!types(agent()(committedThreat(me))).includes('fire'));
 });
 
@@ -131,7 +131,7 @@ test('a current-tick impact is too early for a last-tick turret turn', () => {
 });
 
 test('a last-tick interception still requires usable ammunition and cooldown', () => {
-  for (const me of [{ammo: 0}, {fireCd: 1}]) {
+  for (const me of [{ammo: 0}, {fireCd: 2}]) {
     const out = agent()(committedThreat({y: 11.1667, ...me}));
     assert(!types(out).includes('fire'));
   }
@@ -139,6 +139,45 @@ test('a last-tick interception still requires usable ammunition and cooldown', (
 
 test('a last-tick own shell cannot be stopped by firing at it', () => {
   const out = agent()(committedThreat({y: 11.1667}, [[10.5, 9.5, 4, 0]]));
+  assert(!types(out).includes('fire'));
+});
+
+const cooldownInterceptFixtures = JSON.parse(fs.readFileSync(
+  path.join(__dirname, 'fixtures/intercept-cooldown.json'), 'utf8'));
+for (const fixture of cooldownInterceptFixtures) {
+  test(`aim before cooldown ends to intercept at ${fixture.job.slice(0, 8)}:${fixture.tick}`, () => {
+    const out = agent()(structuredClone(fixture.observation));
+    assert.deepEqual(JSON.parse(JSON.stringify(out.commands)), fixture.expected);
+  });
+}
+
+test('use the final cooldown tick for aiming with one or two movement ticks left', () => {
+  for (const y of [10.8333, 11.1667]) {
+    const out = agent()(committedThreat({y, fireCd: 1}));
+    assert.deepEqual(JSON.parse(JSON.stringify(out.commands)),
+      [{type: 'aim', dir: 0}, {type: 'fire'}, {type: 'go'}]);
+  }
+});
+
+test('a cooling aligned gun cannot fire on the current tick', () => {
+  const out = agent()(committedThreat({turret: 0, fireCd: 1}));
+  assert.deepEqual(types(out), ['go']);
+});
+
+test('cooldown aiming does not delay departure from a stationary position', () => {
+  const out = agent()(committedThreat({moving: false, y: 11.5, fireCd: 1}));
+  assert.deepEqual(types(out), ['go']);
+});
+
+test('a cooling gun cannot intercept a shell hitting before its next-tick shot', () => {
+  const out = agent()(committedThreat({y: 11.1667, fireCd: 1}, [[10.5, 10.5, 4, 1]]));
+  assert.deepEqual(types(out), ['go']);
+});
+
+test('cooldown aiming still excludes own shells and prefers a ready shield', () => {
+  assert(!types(agent()(committedThreat({fireCd: 1}, [[10.5, 9.5, 4, 0]]))).includes('fire'));
+  const out = agent()(committedThreat({fireCd: 1, skillCd: 0}));
+  assert.equal(out.commands[0].type, 'skill');
   assert(!types(out).includes('fire'));
 });
 

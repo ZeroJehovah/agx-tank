@@ -2,7 +2,7 @@
  * 方法类别: 规则与状态机
  * 核心思路: 争夺星核和补给前，比较短距离移动中的炮弹、爆炸和受瞄准风险。
  * 数据与训练: 只使用比赛提供的观察；没有训练参数。
- * 本版改动: 利用当前移动的炮组空档，拦截随后威胁既定路线且未被可见对手提前挡住的来弹。
+ * 本版改动: 在移动空档或炮冷却最后一拍先转炮，随后拦截威胁既定路线的可见来弹。
 END */
 // Based on the official Controller example for AGX tank rsi-tank-3.1.
 // https://agx.cool/#/docs/tank
@@ -245,7 +245,7 @@ function interceptCommittedMove(me, game, shells, rivals) {
 }
 
 function interceptShot(me, game, shells, dir, rivals) {
-  if (!shells.length || me.ammo < 1 || me.fireCd !== 0) return null;
+  if (!shells.length || me.ammo < 1 || me.fireCd > 1) return null;
   const points = motion(me, dir);
   const guard = me.effects?.spawn_guard || 0;
   const threats = [];
@@ -261,6 +261,10 @@ function interceptShot(me, game, shells, dir, rivals) {
       break;
     }
   }
+  // Aim during the final cooldown tick; the queued shot is ready next tick.
+  // Keep the current body schedule and require the same visible-path checks.
+  if (me.fireCd === 1) return threats.length && dir !== null ?
+    interceptPlannedPath(me, game, shells, rivals, threats) : null;
   if (!threats.length) return interceptCommittedMove(me, game, shells, rivals);
   const own = committedMove(me);
   let best = null;
