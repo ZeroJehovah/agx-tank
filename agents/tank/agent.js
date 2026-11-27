@@ -2,7 +2,7 @@
  * 方法类别: 规则与状态机
  * 核心思路: 争夺星核和补给前，比较短距离移动中的炮弹、爆炸和受瞄准风险。
  * 数据与训练: 只使用比赛提供的观察；没有训练参数。
- * 本版改动: 最后一点血时检查未来两拍的敌方炮口和转炮机会，及时开启可用护盾。
+ * 本版改动: 最后一点血时比较修理包和星核的实际路径，避免为更远的星核放弃补血。
 END */
 // Based on the official Controller example for AGX tank rsi-tank-3.1.
 // https://agx.cool/#/docs/tank
@@ -31,7 +31,7 @@ function route(game, start, isGoal, avoid, maxSteps = Infinity) {
   const q = [[start[0], start[1], null, 0]], seen = new Set([key(...start)]);
   for (let h = 0; h < q.length; h++) {
     const [x, y, first, d] = q[h];
-    if (isGoal(x, y)) return {dir: first};
+    if (isGoal(x, y)) return {dir: first, steps: d};
     if (d >= maxSteps) continue;
     for (let k = 0; k < 4; k++) {
       const nx = x + DIRS4[k][0], ny = y + DIRS4[k][1], id = key(nx, ny);
@@ -353,7 +353,13 @@ function strategicPlan(me, game, nearest, shots, occupied, blast) {
   if (me.hp <= 2 && (path = pickupRoute(me, game, avoid, 'repair', 4))) return path;
   if (shots) return {dir: null, shoot: true};
   if (me.ammo === 0 && (path = pickupRoute(me, game, avoid, 'ammo', 4))) return path;
-  if ((path = pickupRoute(me, game, avoid, 'star'))) return path;
+  if ((path = pickupRoute(me, game, avoid, 'star'))) {
+    if (me.hp === 1) {
+      const repair = pickupRoute(me, game, avoid, 'repair', path.steps - 1);
+      if (repair) return repair;
+    }
+    return path;
+  }
   if (me.hp <= 2 && (path = pickupRoute(me, game, avoid, 'repair'))) return path;
   if (me.ammo <= 2 && (path = pickupRoute(me, game, avoid, 'ammo'))) return path;
   const center = game.center.map(Math.floor);

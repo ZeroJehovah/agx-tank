@@ -113,6 +113,34 @@ test('finish moving onto a visible star before making another course change', ()
   assert(!types(out).some(t => t === 'turn' || t === 'go'));
 });
 
+test('with one HP, continue toward the nearer repair when a distant star appears', () => {
+  const act = agent();
+  const o = snapshot({ me: { hp: 1 }, pickups: [['repair', 16.5, 10.5]] });
+  assert.equal(nextBodyDirection(act(o), o.me.hull), 1);
+  o.first = false;
+  o.tick += 2;
+  o.pickups.push(['star', 1.5, 1.5]);
+  assert.equal(nextBodyDirection(act(o), o.me.hull), 1);
+});
+
+test('with one HP, collect a nearer star before a distant repair', () => {
+  const o = snapshot({ me: { hp: 1 }, pickups: [['repair', 16.5, 10.5], ['star', 10.5, 8.5]] });
+  assert.equal(nextBodyDirection(agent()(o), o.me.hull), 0);
+});
+
+test('compare repair routes around walls instead of their straight-line distance', () => {
+  const o = snapshot({
+    me: { hp: 1 }, pickups: [['repair', 12.5, 10.5], ['star', 10.5, 4.5]],
+    blocks: Array.from({ length: 18 }, (_, y) => [11, y + 1, 's']),
+  });
+  assert.equal(nextBodyDirection(agent()(o), o.me.hull), 0);
+});
+
+test('with two HP, retain the star objective when the repair is beyond four steps', () => {
+  const o = snapshot({ me: { hp: 2 }, pickups: [['repair', 16.5, 10.5], ['star', 1.5, 1.5]] });
+  assert.equal(nextBodyDirection(agent()(o), o.me.hull), 0);
+});
+
 test('leave a close enemy firing lane laterally at one HP while reloading', () => {
   const o = snapshot({
     me: { x: 10.5, y: 7.5, cell: [10, 7], hull: 2, hp: 1, fireCd: 3, skillCd: 30 },
