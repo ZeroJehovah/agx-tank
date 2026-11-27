@@ -275,3 +275,38 @@ test('a blocked cardinal ray does not displace the clear diagonal shot', () => {
   assert.deepEqual(types(out), ['aim', 'fire']);
   assert.equal(out.commands[0].dir, 5);
 });
+
+test('equal contact scores prefer damage to an unshielded opponent', () => {
+  const o = snapshot({
+    me: { turret: 1, x: 12.8333, y: 5.5, cell: [13, 5], moving: true, hull: 1, skillCd: 86 },
+    rivals: [
+      { seat: 2, x: 13.1667, y: 4.5, cell: [13, 4], moving: true, hull: 3, turret: 5, hp: 2, effects: {} },
+      { seat: 3, x: 13.5, y: 6.5, cell: [13, 6], moving: false, hull: 0, turret: 7, hp: 3, effects: { shield: 8 } },
+    ],
+  });
+  const out = agent()(o);
+  assert.deepEqual(types(out), ['aim', 'fire']);
+  assert.equal(out.commands[0].dir, 7);
+});
+
+test('a shield expiring before contact does not lose an otherwise equal shot', () => {
+  const o = snapshot({
+    me: { turret: 4 },
+    rivals: [
+      { seat: 1, x: 10.5, y: 14.5, cell: [10, 14], moving: false, hull: 0, turret: 2, hp: 3, effects: { shield: 1 } },
+      { seat: 2, x: 7.5, y: 13.5, cell: [7, 13], moving: false, hull: 0, turret: 2, hp: 3, effects: {} },
+    ],
+  });
+  assert.deepEqual(types(agent()(o)), ['fire']);
+});
+
+test('a sooner shielded shot retains its time advantage', () => {
+  const o = snapshot({
+    me: { turret: 4 },
+    rivals: [
+      { seat: 1, x: 10.5, y: 12.5, cell: [10, 12], moving: false, hull: 0, turret: 2, hp: 3, effects: { shield: 20 } },
+      { seat: 2, x: 7.5, y: 13.5, cell: [7, 13], moving: false, hull: 0, turret: 2, hp: 3, effects: {} },
+    ],
+  });
+  assert.deepEqual(types(agent()(o)), ['fire']);
+});

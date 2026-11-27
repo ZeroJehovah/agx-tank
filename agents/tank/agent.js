@@ -2,7 +2,7 @@
  * 方法类别: 规则与状态机
  * 核心思路: 争夺星核和补给前，比较短距离移动中的炮弹、爆炸和受瞄准风险。
  * 数据与训练: 只使用比赛提供的观察；没有训练参数。
- * 本版改动: 射击评分排除半格擦过，继续评估同一拍内真正接近目标的采样点。
+ * 本版改动: 射击评分排除半格擦过，同分时优先命中没有护盾的目标。
 END */
 // Based on the official Controller example for AGX tank rsi-tank-3.1.
 // https://agx.cool/#/docs/tank
@@ -83,6 +83,7 @@ function attackOptions(me, game, rivals, prefix = 0) {
     return {
       pos: Array.from({length: 10}, (_, t) => targetAt(r, move, t)),
       guard: r.effects?.spawn_guard || 0,
+      shield: r.effects?.shield || 0,
       finisher: r.hp === 1 && !r.effects?.shield ? 0.7 : 0,
     };
   });
@@ -95,18 +96,22 @@ function attackOptions(me, game, rivals, prefix = 0) {
     for (let i = 1; i <= reach; i++) {
       const t = delay + Math.ceil(i / 2);
       const x = x0 + dx * i / 2, y = y0 + dy * i / 2;
-      let score = -Infinity;
+      let score = -Infinity, shielded = true;
       for (const target of targets) {
         const [rx, ry] = target.pos[t];
         const error = (x - rx) ** 2 + (y - ry) ** 2;
         // Half-tile gaps survive in referee records. Keep scanning this ray:
         // a later sample in the same tick can reach the target's center.
         if (error >= 0.25 || t <= target.guard) continue;
-        score = Math.max(score, target.finisher - 0.46 * t - 1.1 * error);
+        const value = target.finisher - 0.46 * t - 1.1 * error;
+        const protectedAtContact = t <= target.shield;
+        if (value > score || (value === score && !protectedAtContact)) {
+          score = value; shielded = protectedAtContact;
+        }
       }
       if (score === -Infinity) continue;
-      const shot = {dir, score};
-      if (!best || score > best.score) best = shot;
+      const shot = {dir, score, shielded};
+      if (!best || score > best.score || (score === best.score && best.shielded && !shielded)) best = shot;
       if (dir === me.turret) aimed = shot;
       break; // Only the first contact on this ray is reachable.
     }
