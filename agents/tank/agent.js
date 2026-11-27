@@ -2,7 +2,7 @@
  * 方法类别: 规则与状态机
  * 核心思路: 争夺星核和补给前，比较短距离移动中的炮弹、爆炸和受瞄准风险。
  * 数据与训练: 只使用比赛提供的观察；没有训练参数。
- * 本版改动: 最后一点血时比较修理包和星核的实际路径，避免为更远的星核放弃补血。
+ * 本版改动: 射击评分排除半格擦过，继续评估同一拍内真正接近目标的采样点。
 END */
 // Based on the official Controller example for AGX tank rsi-tank-3.1.
 // https://agx.cool/#/docs/tank
@@ -99,7 +99,9 @@ function attackOptions(me, game, rivals, prefix = 0) {
       for (const target of targets) {
         const [rx, ry] = target.pos[t];
         const error = (x - rx) ** 2 + (y - ry) ** 2;
-        if (error > SHOT_CONTACT_RADIUS2 || t <= target.guard) continue;
+        // Half-tile gaps survive in referee records. Keep scanning this ray:
+        // a later sample in the same tick can reach the target's center.
+        if (error >= 0.25 || t <= target.guard) continue;
         score = Math.max(score, target.finisher - 0.46 * t - 1.1 * error);
       }
       if (score === -Infinity) continue;

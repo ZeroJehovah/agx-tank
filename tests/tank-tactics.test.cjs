@@ -235,3 +235,43 @@ test('start leaving a bomb cross without queueing a second move', () => {
   assert.equal(types(out).filter(t => t === 'go').length, 1);
   assert(!types(out).includes('skill'));
 });
+
+test('score the actual cardinal contact before choosing a same-tick diagonal shot', () => {
+  const o = snapshot({
+    me: { turret: 4 },
+    rivals: [
+      { seat: 1, x: 10.5, y: 14.5, cell: [10, 14], moving: false, hull: 0, turret: 2, hp: 3 },
+      { seat: 2, x: 7.5, y: 13.5, cell: [7, 13], moving: false, hull: 0, turret: 2, hp: 3 },
+    ],
+  });
+  // Both rays reach a tank on the fourth tick. The southward ray first
+  // passes half a tile short; that near miss must not end its evaluation.
+  assert.deepEqual(types(agent()(o)), ['fire']);
+});
+
+test('still turn toward a diagonal target that can be hit sooner', () => {
+  const o = snapshot({
+    me: { turret: 4 },
+    rivals: [
+      { seat: 1, x: 10.5, y: 16.5, cell: [10, 16], moving: false, hull: 0, turret: 2, hp: 3 },
+      { seat: 2, x: 7.5, y: 13.5, cell: [7, 13], moving: false, hull: 0, turret: 2, hp: 3 },
+    ],
+  });
+  const out = agent()(o);
+  assert.deepEqual(types(out), ['aim', 'fire']);
+  assert.equal(out.commands[0].dir, 5);
+});
+
+test('a blocked cardinal ray does not displace the clear diagonal shot', () => {
+  const o = snapshot({
+    me: { turret: 4 },
+    rivals: [
+      { seat: 1, x: 10.5, y: 14.5, cell: [10, 14], moving: false, hull: 0, turret: 2, hp: 3 },
+      { seat: 2, x: 7.5, y: 13.5, cell: [7, 13], moving: false, hull: 0, turret: 2, hp: 3 },
+    ],
+    blocks: [[10, 12, 's']],
+  });
+  const out = agent()(o);
+  assert.deepEqual(types(out), ['aim', 'fire']);
+  assert.equal(out.commands[0].dir, 5);
+});
