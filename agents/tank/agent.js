@@ -2,7 +2,7 @@
  * 方法类别: 规则与状态机
  * 核心思路: 争夺星核和补给前，比较短距离移动中的炮弹、爆炸和受瞄准风险。
  * 数据与训练: 只使用比赛提供的观察；没有训练参数。
- * 本版改动: 在移动空档或炮冷却最后一拍先转炮，随后拦截威胁既定路线的可见来弹。
+ * 本版改动: 结合移动中转炮拦截与自身可见炮弹一次可能反弹的路线避让。
 END */
 // Based on the official Controller example for AGX tank rsi-tank-3.1.
 // https://agx.cool/#/docs/tank
@@ -129,13 +129,13 @@ function blastZones(game) {
 }
 
 // Half-tick samples preserve the existing move before the next turn/go can start.
-function motion(me, dir) {
+function motion(me, dir, lookTicks = LOOK_TICKS) {
   const cx = me.cell[0] + 0.5, cy = me.cell[1] + 0.5;
   const left = me.moving ? Math.round(3 * Math.hypot(cx - me.x, cy - me.y)) : 0;
   const start = left + (dir === null ? 0 : turns(me.hull, dir));
   const [dx, dy] = dir === null ? [0, 0] : DIRS4[dir];
   const points = [];
-  for (let i = 0; i <= SAMPLES; i++) {
+  for (let i = 0; i <= lookTicks * 2; i++) {
     const tick = i / 2;
     if (tick < left) {
       points.push([me.x + (cx - me.x) * tick / left, me.y + (cy - me.y) * tick / left]);
@@ -159,15 +159,73 @@ function clearRay(game, x, y, dx, dy, samples) {
   return samples / 2;
 }
 
-function shellRays(me, game) {
+function advanceOwnRicochet(game, s) {
+  let [dx, dy] = DIRS8[s.dir];
+  const x = s.x + dx / 2, y = s.y + dy / 2;
+  const px = Math.floor(s.x + dx * 1e-7), py = Math.floor(s.y + dy * 1e-7);
+  const nx = Math.floor(x + dx * 1e-7), ny = Math.floor(y + dy * 1e-7);
+  const sx = solid(game, nx, py), sy = solid(game, px, ny);
+  const corner = px !== nx && py !== ny && sx && sy;
+  if (solid(game, nx, ny) || corner) {
+    // At a blocked diagonal corner, either steel flank reflects both axes.
+    const steel = game.tile(nx, ny) === 's' ||
+      (corner && !solid(game, nx, ny) &&
+       (game.tile(nx, py) === 's' || game.tile(px, ny) === 's'));
+    if (!steel || !dx || !dy || s.bounces >= 1) return false;
+    if (sx && !sy) dx = -dx;
+    else if (sy && !sx) dy = -dy;
+    else { dx = -dx; dy = -dy; }
+    s.dir = DIRS8.findIndex(d => d[0] === dx && d[1] === dy);
+    s.bounces++;
+  }
+  s.x = x; s.y = y;
+  return true;
+}
+
+// Previous bounce counts and future contacts are not observable here. A single
+// further steel reflection is a possible route hazard, never certain damage.
+function ownRicochetPath(game, shell) {
+  const future = {...shell, bounces: 0}, points = [null];
+  for (let i = 1; i <= 16; i++) {
+    if (!advanceOwnRicochet(game, future)) break;
+    points.push(future.bounces ? [future.x, future.y] : null);
+  }
+  return future.bounces ? points : [];
+}
+
+// Ignore a potential return if an isolated pair of visible shells already
+// overlaps in this tick's first half-step. Keep uncertainty near tanks: a
+// new muzzle can be up to 2/3 tile from its current position, then travel a
+// diagonal half-step; include the half-tile shell contact radius as well.
+function ownShellsCanceledNow(me, rivals, rays) {
+  const canceled = new Set(), near = (a, b) => Math.hypot(a[0]-b[0], a[1]-b[1]) < 0.5;
+  const first = s => [s.x+s.dx/2, s.y+s.dy/2];
+  for (const own of rays) {
+    if (own.owner !== me.seat || !own.ricochet.length || own.samples < 1) continue;
+    for (const other of rays) {
+      if (other.owner === own.owner || other.samples < 1 || !near(first(own), first(other))) continue;
+      const pair = [own, other];
+      if (pair.some(s => [me, ...rivals].some(t => Math.hypot(first(s)[0]-t.x, first(s)[1]-t.y) <= 1.9))) continue;
+      if (rays.some(s => !pair.includes(s) && s.samples >= 1 &&
+          pair.some(p => s.owner !== p.owner && near(first(s), first(p))))) continue;
+      canceled.add(own);
+      break;
+    }
+  }
+  return canceled;
+}
+
+function shellRays(me, game, rivals = []) {
   const rays = [];
   for (const s of game.shells) {
     const [dx, dy] = DIRS8[s.dir];
     // Our own shell can hit us after ricocheting. Keep it in the damage risk,
     // but retain ownership because only different owners' shells can clash.
     rays.push({x: s.x, y: s.y, dx, dy, owner: s.owner,
-      samples: clearRay(game, s.x, s.y, dx, dy, SAMPLES) * 2});
+      samples: clearRay(game, s.x, s.y, dx, dy, SAMPLES) * 2,
+      ricochet: s.owner === me.seat && dx && dy ? ownRicochetPath(game, s) : []});
   }
+  for (const s of ownShellsCanceledNow(me, rivals, rays)) s.ricochet = [];
   return rays;
 }
 
@@ -424,12 +482,12 @@ function imminentReaction(me, game, rivals, dir) {
 }
 
 function risk(me, dir, shells, rays, blasts, response = []) {
-  const points = motion(me, dir), hits = [];
+  const points = motion(me, dir), hits = [], directThreats = new Set();
   for (const s of shells) {
     for (let i = 0; i <= s.samples; i++) {
       const [x, y] = points[i];
       const dx = x - (s.x + s.dx * i / 2), dy = y - (s.y + s.dy * i / 2);
-      if (dx * dx + dy * dy <= 0.31) { hits.push([i / 2, 1]); break; }
+      if (dx * dx + dy * dy <= 0.31) { hits.push([i / 2, 1]); directThreats.add(s); break; }
     }
   }
   for (const b of blasts.bombs) {
@@ -460,9 +518,29 @@ function risk(me, dir, shells, rays, blasts, response = []) {
     }
   }
   exposure /= LOOK_TICKS;
+  // Look through the chosen step and its first possible escape tick. Once
+  // that step is committed, a later observation may be too late to leave.
+  let ricochetRisk = 0;
+  const reflected = shells.filter(s => s.ricochet.length && !directThreats.has(s));
+  if (reflected.length) {
+    const future = motion(me, dir, 8), own = committedMove(me);
+    const limit = Math.min(8, own.remaining + (dir === null ? 1 : turns(me.hull, dir) + 4));
+    for (const s of reflected) {
+      for (let i = 1; i < s.ricochet.length && i <= 2 * limit; i++) {
+        const t = i / 2, p = s.ricochet[i];
+        if (!p || t < guard || (t < shield && shieldHp > 0)) continue;
+        const [x, y] = future[i + i % 2];
+        if ((x - p[0]) ** 2 + (y - p[1]) ** 2 < 0.25) {
+          ricochetRisk = 2.5;
+          break;
+        }
+      }
+      if (ricochetRisk) break;
+    }
+  }
   const healthWeight = me.hp <= 1 ? 2.4 : me.hp === 2 ? 1.45 : 0.85;
   return {
-    cost: hpLoss * 5 + shieldLoss * 0.25 + (hpLoss >= me.hp ? 5 : 0) + exposure * healthWeight + responseRisk,
+    cost: hpLoss * 5 + shieldLoss * 0.25 + (hpLoss >= me.hp ? 5 : 0) + exposure * healthWeight + responseRisk + ricochetRisk,
     hpLoss, firstHit, exposure,
   };
 }
@@ -516,7 +594,7 @@ function onIdle(me, rivals, game) {
   let shielding = false;
   let intercept = null;
   if (rivals.length || game.shells.length || blasts.bombs.length) {
-    const shells = shellRays(me, game), rays = aimRays(game, rivals);
+    const shells = shellRays(me, game, rivals), rays = aimRays(game, rivals);
     const response = me.hp === 1 && !me.shieldHp && me.skillCd > 0 ? reactionRays(game, rivals) : [];
     let best = risk(me, dir, shells, rays, blasts, response);
     let bestCost = best.cost;
