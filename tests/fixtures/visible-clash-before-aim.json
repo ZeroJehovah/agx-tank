@@ -1,0 +1,151 @@
+{
+  "job": "a9ec5f91-bdf3-4c8e-ae51-d393a2a2f940",
+  "tick": 494,
+  "observation": {
+    "tick": 494,
+    "first": false,
+    "size": 21,
+    "center": [
+      10.5,
+      10.5
+    ],
+    "me": {
+      "seat": 0,
+      "x": 9.1667,
+      "y": 8.5,
+      "cell": [
+        8,
+        8
+      ],
+      "moving": true,
+      "hull": 3,
+      "turret": 7,
+      "hp": 2,
+      "ammo": 3,
+      "fireCd": 0,
+      "reload": 3,
+      "skill": "shield",
+      "skillCd": 96,
+      "effects": {
+        "shield": 6
+      },
+      "shieldHp": 1,
+      "pierce": false,
+      "bombCd": 0,
+      "bombActive": false,
+      "lives": 1,
+      "score": 6,
+      "kills": 0,
+      "deaths": 2,
+      "stars": 2
+    },
+    "rivals": [
+      {
+        "seat": 2,
+        "x": 13.1667,
+        "y": 7.5,
+        "cell": [
+          13,
+          7
+        ],
+        "moving": true,
+        "hull": 3,
+        "turret": 6,
+        "hp": 3,
+        "effects": {}
+      }
+    ],
+    "board": [
+      [
+        0,
+        6,
+        1,
+        1
+      ],
+      [
+        1,
+        13,
+        3,
+        1
+      ],
+      [
+        2,
+        16,
+        1,
+        1
+      ],
+      [
+        3,
+        12,
+        2,
+        1
+      ]
+    ],
+    "shells": [
+      [
+        8.5,
+        8.5,
+        3,
+        0
+      ],
+      [
+        10.5,
+        10.5,
+        7,
+        1
+      ]
+    ],
+    "pickups": [
+      [
+        "repair",
+        11.5,
+        4.5
+      ],
+      [
+        "ammo",
+        7.5,
+        4.5
+      ],
+      [
+        "ammo",
+        16.5,
+        7.5
+      ],
+      [
+        "ammo",
+        13.5,
+        16.5
+      ],
+      [
+        "ammo",
+        4.5,
+        13.5
+      ]
+    ],
+    "bombs": [],
+    "events": [],
+    "map": [
+      "sssssssssssssssssssss",
+      "s....b..w.bb.s......s",
+      "s...bg.......bg.s...s",
+      "s...s.sswbsgb...m...s",
+      "s.s...w.b.g.b....sb.s",
+      "s......b...mgm....gbs",
+      "s.g....s..bgb...ws..s",
+      "ssb..m..ws....sb.s..s",
+      "s..bbg...gg..w..bw.ws",
+      "sb.g..g.....gs...b..s",
+      "sb.sg.b.g...g.b.gs.bs",
+      "s..b...sg.....gm.g.bs",
+      "sw.wb..w..gg...gbb..s",
+      "s..s.bs....sw.....bss",
+      "s..sw....g...s....g.s",
+      "sbg....mgm...b......s",
+      "s.bs....b.g.b.w...s.s",
+      "s.......bgsbwss.s...s",
+      "s...s.gb.......gb...s",
+      "s......s.bb.w..b....s",
+      "sssssssssssssssssssss"
+    ]
+  }
+}

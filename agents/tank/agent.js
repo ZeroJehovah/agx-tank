@@ -2,7 +2,7 @@
  * 方法类别: 规则与状态机
  * 核心思路: 争夺星核和补给前，比较短距离移动中的炮弹、爆炸和受瞄准风险。
  * 数据与训练: 只使用比赛提供的观察；没有训练参数。
- * 本版改动: 已开始的移动结束前，允许转炮射击拦截确定会相交的可见来弹。
+ * 本版改动: 移动中转炮拦截前，排除会在本拍先与另一发可见炮弹抵消的来弹。
 END */
 // Based on the official Controller example for AGX tank rsi-tank-3.1.
 // https://agx.cool/#/docs/tank
@@ -171,10 +171,43 @@ function shellRays(me, game) {
   return rays;
 }
 
+// Only predict cancellations during a one-tick turret turn. Decline when
+// another visible shell or any reachable visible tank could change the pair.
+function visibleClashesDuringAim(me, rivals, shells) {
+  const own = committedMove(me), removed = new Set();
+  const position = (s, half) => [s.x + s.dx * half / 2, s.y + s.dy * half / 2];
+  const overlap = (a, b) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 < 0.25;
+  for (let a = 0; a < shells.length; a++) for (let b = a + 1; b < shells.length; b++) {
+    const first = shells[a], second = shells[b];
+    if (first.owner === second.owner) continue;
+    for (let half = 1; half <= Math.min(2, first.samples, second.samples); half++) {
+      if (!overlap(position(first, half), position(second, half))) continue;
+      let clear = true;
+      for (let h = 1; h <= half && clear; h++) for (const s of [first, second]) {
+        const p = position(s, h);
+        if (overlap(p, targetAt(me, own, 1))) { clear = false; break; }
+        // A visible rival could move half a tile or fire a diagonal shell this
+        // tick. Include muzzle offset, flight and contact radius without
+        // relying on its unknown command queue or gun cooldown.
+        if (rivals.some(r => Math.hypot(p[0] - r.x, p[1] - r.y) <= 2.5)) {
+          clear = false; break;
+        }
+        for (let k = 0; k < shells.length; k++) {
+          if (k === a || k === b || shells[k].owner === s.owner || shells[k].samples < h) continue;
+          if (overlap(p, position(shells[k], h))) { clear = false; break; }
+        }
+      }
+      if (clear) { removed.add(first); removed.add(second); }
+      break;
+    }
+  }
+  return removed;
+}
+
 // During the already committed move, tank positions after each tick are fixed.
 // A turn and shot can fit before the next body command, including a shot that
 // intercepts a visible shell before it reaches that committed path.
-function interceptCommittedMove(me, game, shells) {
+function interceptCommittedMove(me, game, shells, rivals) {
   const own = committedMove(me);
   if (own.remaining < 2 || me.effects?.spawn_guard) return null;
   const threats = [];
@@ -191,6 +224,7 @@ function interceptCommittedMove(me, game, shells) {
     }
   }
   if (!threats.length) return null;
+  const canceledBeforeFire = visibleClashesDuringAim(me, rivals, shells);
   let best = null;
   for (let dir = 0; dir < 8; dir++) {
     const delay = Number(dir !== me.turret), [dx, dy] = DIRS8[dir];
@@ -200,7 +234,7 @@ function interceptCommittedMove(me, game, shells) {
       const elapsed = 2 * delay + i;
       if (best && elapsed >= best.elapsed) break;
       const x = x0 + dx * i / 2, y = y0 + dy * i / 2;
-      if (threats.some(({shell: s, impact}) => elapsed < impact &&
+      if (threats.some(({shell: s, impact}) => !(delay && canceledBeforeFire.has(s)) && elapsed < impact &&
           (x - s.x - s.dx * elapsed / 2) ** 2 + (y - s.y - s.dy * elapsed / 2) ** 2 < 0.25)) {
         best = {dir, elapsed};
         break;
@@ -210,7 +244,7 @@ function interceptCommittedMove(me, game, shells) {
   return best;
 }
 
-function interceptShot(me, game, shells, dir) {
+function interceptShot(me, game, shells, dir, rivals) {
   if (!shells.length || me.ammo < 1 || me.fireCd !== 0) return null;
   const points = motion(me, dir);
   const guard = me.effects?.spawn_guard || 0;
@@ -225,7 +259,7 @@ function interceptShot(me, game, shells, dir) {
       break;
     }
   }
-  if (!threats.length) return interceptCommittedMove(me, game, shells);
+  if (!threats.length) return interceptCommittedMove(me, game, shells, rivals);
   const own = committedMove(me);
   let best = null;
   // With a body command, only an already-aimed shot can fit the same tick.
@@ -247,7 +281,7 @@ function interceptShot(me, game, shells, dir) {
       }
     }
   }
-  return best || interceptCommittedMove(me, game, shells);
+  return best || interceptCommittedMove(me, game, shells, rivals);
 }
 
 function aimRays(game, rivals) {
@@ -466,7 +500,7 @@ function onIdle(me, rivals, game) {
       me.useSkill();
       shielding = true;
     }
-    if (!shielding && best.hpLoss > 0) intercept = interceptShot(me, game, shells, dir);
+    if (!shielding && best.hpLoss > 0) intercept = interceptShot(me, game, shells, dir, rivals);
   }
   if (dir !== null) {
     // One ready turret command can run on the same tick as a body command.

@@ -85,6 +85,80 @@ test('a ready shield retains priority over the new interception', () => {
   assert(!types(out).includes('fire'));
 });
 
+test('do not turn and fire after the visible threat is already canceled this tick', () => {
+  const fixture = JSON.parse(fs.readFileSync(
+    path.join(__dirname, 'fixtures/visible-clash-before-aim.json'), 'utf8'));
+  assert.deepEqual(types(agent()(fixture.observation)), ['go']);
+});
+
+function crossingShells({me = {}, rivals = [], shells, blocks = []} = {}) {
+  return snapshot({
+    me: {x: 9.1667, y: 8.5, cell: [8, 8], moving: true, hull: 3,
+      turret: 7, hp: 2, skillCd: 96, ...me},
+    rivals, shells: shells || [[8.5, 8.5, 3, 0], [10.5, 10.5, 7, 1]], blocks,
+  });
+}
+
+function canceledShells(o) {
+  const probe = new vm.Script(fs.readFileSync(file, 'utf8') + `
+    o => {
+      let indices;
+      TankKit.step(o, (me, rivals, game) => {
+        const shells = shellRays(me, game);
+        const canceled = visibleClashesDuringAim(me, rivals, shells);
+        indices = shells.flatMap((s, i) => canceled.has(s) ? [i] : []);
+      });
+      return indices;
+    }`).runInNewContext({});
+  return Array.from(probe(o));
+}
+
+test('existing different-owner shells overlap before the next-tick shot', () => {
+  assert.deepEqual(canceledShells(crossingShells()), [0, 1]);
+});
+
+test('same-owner projectiles do not protect against the incoming shell', () => {
+  assert.deepEqual(canceledShells(crossingShells({
+    shells: [[8.5, 8.5, 3, 1], [10.5, 10.5, 7, 1]],
+  })), []);
+});
+
+test('a half-tile separation is insufficient for existing shells to cancel', () => {
+  assert.deepEqual(canceledShells(crossingShells({
+    shells: [[8.5, 8.5, 3, 0], [10.5, 11, 7, 1]],
+  })), []);
+});
+
+test('a wall before the intersection invalidates the predicted cancellation', () => {
+  assert.deepEqual(canceledShells(crossingShells({blocks: [[9, 9, 's']]})), []);
+});
+
+test('contact with our committed path makes a projected shell pair ambiguous', () => {
+  assert.deepEqual(canceledShells(crossingShells({
+    me: {x: 9.5, y: 8.8333, cell: [9, 9], hull: 2},
+  })), []);
+});
+
+test('a visible rival able to fire into the pair prevents relying on cancellation', () => {
+  assert.deepEqual(canceledShells(crossingShells({
+    rivals: [{seat: 2, x: 11.5, y: 9.5, cell: [11, 9], moving: false,
+      hull: 0, turret: 0, hp: 3, effects: {}}],
+  })), []);
+});
+
+test('an earlier third-shell intersection leaves the original threat unresolved', () => {
+  const canceled = canceledShells(crossingShells({
+    shells: [[8.5, 8.5, 3, 0], [10.5, 10.5, 7, 1], [9.5, 9.5, 7, 2]],
+  }));
+  assert(!canceled.includes(1));
+});
+
+test('an intersection after the turn tick does not cancel the interception', () => {
+  assert.deepEqual(canceledShells(crossingShells({
+    shells: [[7.5, 7.5, 3, 0], [10.5, 10.5, 7, 1]],
+  })), []);
+});
+
 function nextBodyDirection(out, heading) {
   for (const c of out.commands) {
     if (c.type === 'go') return heading;
