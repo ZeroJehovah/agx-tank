@@ -109,11 +109,12 @@ function geometryProbe(traceFile, meta, seat) {
   return {stats, observe};
 }
 
-function replay(file, script, sourceHash, geometry) {
+function readTrace(file) {
   const lines = fs.readFileSync(file, 'utf8').trimEnd().split('\n');
   const [meta, ...records] = lines.map(line => JSON.parse(line));
   const done = records.at(-1);
   assert.equal(meta.schema, 'agent-tournament.training-export.v2');
+  assert.equal(meta.game_id, 'tank');
   assert.equal(meta.rules_version, 'rsi-tank-3.1');
   assert.equal(meta.observation_semantics, 'recorded_policy_input');
   assert.equal(meta.participants.length, 1);
@@ -125,6 +126,15 @@ function replay(file, script, sourceHash, geometry) {
   assert.equal(done.raw_bytes, Buffer.byteLength(raw));
   assert.equal(done.sha256, hash(raw));
   assert(rows.length > 0 && rows[0][0].observation.first);
+  assert.equal(records.filter(row => row.type === 'outcome').length, 1);
+  assert.equal(records.filter(row => row.type === 'export_complete').length, 1);
+  assert(records.every(row => 'observation' in row || ['outcome', 'export_complete'].includes(row.type)));
+  for (const [row] of rows) assert.equal(row.seat, version.seat);
+  return {meta, version, rows: rows.map(([row]) => row)};
+}
+
+function replay(file, script, sourceHash, geometry) {
+  const {meta, version, rows} = readTrace(file);
   const act = script.runInNewContext({});
   const probe = geometry ? geometryProbe(file, meta, version.seat) : null;
   const out = {
@@ -132,8 +142,7 @@ function replay(file, script, sourceHash, geometry) {
     recorded_fire_while_cooling: 0, candidate_fire_while_cooling: 0, candidate_fire: 0,
     candidate_movement: 0, node_ms: 0,
   };
-  for (const [row] of rows) {
-    assert.equal(row.seat, version.seat);
+  for (const row of rows) {
     const o = row.observation, start = performance.now();
     const candidate = act(o);
     out.node_ms += performance.now() - start;
@@ -155,15 +164,21 @@ function replay(file, script, sourceHash, geometry) {
   return out;
 }
 
-const args = process.argv.slice(2);
-const geometry = args[0] === '--geometry';
-if (geometry) args.shift();
-const [file, ...traces] = args;
-if (!file || traces.length === 0) {
-  console.error('Usage: node check-tank-trace.cjs [--geometry] AGENT.js TRACE.jsonl [...]');
-  process.exit(2);
+function main() {
+  const args = process.argv.slice(2);
+  const geometry = args[0] === '--geometry';
+  if (geometry) args.shift();
+  const [file, ...traces] = args;
+  if (!file || traces.length === 0) {
+    console.error('Usage: node check-tank-trace.cjs [--geometry] AGENT.js TRACE.jsonl [...]');
+    process.exitCode = 2;
+    return;
+  }
+  const source = fs.readFileSync(file);
+  const script = new vm.Script(source.toString('utf8') + '\nact', { filename: file });
+  const sha = hash(source);
+  console.log(JSON.stringify({ candidate_sha256: sha, traces: traces.map(trace => replay(trace, script, sha, geometry)) }, null, 2));
 }
-const source = fs.readFileSync(file);
-const script = new vm.Script(source.toString('utf8') + '\nact', { filename: file });
-const sha = hash(source);
-console.log(JSON.stringify({ candidate_sha256: sha, traces: traces.map(trace => replay(trace, script, sha, geometry)) }, null, 2));
+
+module.exports = {hash, pack, validate, readTrace};
+if (require.main === module) main();
