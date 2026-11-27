@@ -180,5 +180,5 @@ function main() {
   console.log(JSON.stringify({ candidate_sha256: sha, traces: traces.map(trace => replay(trace, script, sha, geometry)) }, null, 2));
 }
 
-module.exports = {hash, pack, validate, readTrace};
+module.exports = {hash, pack, validate, readTrace, gunPlan};
 if (require.main === module) main();

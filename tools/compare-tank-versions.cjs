@@ -81,6 +81,7 @@ function main(args) {
     limitation: 'Recorded inputs only; altered actions do not generate new game states.', traces}, null, 2));
 }
 
+module.exports = {pinned, compare};
 if (require.main === module) {
   try { main(process.argv.slice(2)); }
   catch (err) { console.error(err.message); process.exitCode = 1; }
