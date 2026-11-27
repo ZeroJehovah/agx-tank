@@ -166,6 +166,40 @@ test('use shield against an immediate shell when side exits are blocked', () => 
   assert.equal(types(agent()(o))[0], 'skill');
 });
 
+test('shield before a close rival turns to shoot the unfinished move at one HP', () => {
+  const o = snapshot({
+    me: { x: 12.5, y: 10.8333, cell: [12, 11], moving: true, hull: 2, turret: 6, hp: 1 },
+    rivals: [{ seat: 3, x: 13.5, y: 11.8333, cell: [13, 11], moving: true, hull: 0, turret: 7, hp: 3 }],
+  });
+  assert.equal(types(agent()(o))[0], 'skill');
+});
+
+test('shield from a moving rival firing at its next completed cell', () => {
+  const o = snapshot({
+    me: { x: 9.5, y: 11.8333, cell: [9, 12], moving: true, hull: 2, turret: 1, hp: 1 },
+    rivals: [{ seat: 3, x: 10.5, y: 12.1667, cell: [10, 12], moving: true, hull: 2, turret: 6, hp: 1 }],
+  });
+  assert.equal(types(agent()(o))[0], 'skill');
+});
+
+test('save the shield when steel blocks the low-health reaction shot', () => {
+  const o = snapshot({
+    me: { x: 9.5, y: 11.8333, cell: [9, 12], moving: true, hull: 2, turret: 1, hp: 1 },
+    rivals: [{ seat: 3, x: 11.5, y: 12.1667, cell: [11, 12], moving: true, hull: 2, turret: 6, hp: 1 }],
+    blocks: [[10, 12, 's'], [10, 11, 's']],
+  });
+  assert(!types(agent()(o)).includes('skill'));
+});
+
+test('save the shield while spawn protection covers an imminent reaction shot', () => {
+  const o = snapshot({
+    me: { x: 9.5, y: 11.8333, cell: [9, 12], moving: true, hull: 2, turret: 1, hp: 1,
+      effects: { spawn_guard: 10 } },
+    rivals: [{ seat: 3, x: 10.5, y: 12.1667, cell: [10, 12], moving: true, hull: 2, turret: 6, hp: 1 }],
+  });
+  assert(!types(agent()(o)).includes('skill'));
+});
+
 test('start leaving a bomb cross without queueing a second move', () => {
   const o = snapshot({ me: { hull: 1 }, bombs: [[10.5, 8.5, 6, 3]] });
   const out = agent()(o);

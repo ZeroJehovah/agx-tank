@@ -2,7 +2,7 @@
  * 方法类别: 规则与状态机
  * 核心思路: 争夺星核和补给前，比较短距离移动中的炮弹、爆炸和受瞄准风险。
  * 数据与训练: 只使用比赛提供的观察；没有训练参数。
- * 本版改动: 低血且护盾冷却时，起步前检查敌方转炮和再走一格后可能形成的炮线。
+ * 本版改动: 最后一点血时检查未来两拍的敌方炮口和转炮机会，及时开启可用护盾。
 END */
 // Based on the official Controller example for AGX tank rsi-tank-3.1.
 // https://agx.cool/#/docs/tank
@@ -233,7 +233,7 @@ function aimExposure(x, y, t, rays) {
 
 // At one HP, consider a new shot from a visible enemy, not just its current aim.
 // These lanes are a preference, not damage: we don't observe enemy cooldowns.
-function reactionRays(game, rivals) {
+function reactionRays(game, rivals, extraStep = true) {
   const rays = [];
   for (const r of rivals) {
     const move = committedMove(r, true);
@@ -251,6 +251,7 @@ function reactionRays(game, rivals) {
       add(x, y, 1, 1, move.remaining - 1);
     }
     add(move.cx, move.cy, Math.max(1, move.remaining), 1);
+    if (!extraStep) continue;
     // One hypothetical extra step can open a lane at the end of our own move.
     for (let h = 0; h < 4; h++) {
       const [dx, dy] = DIRS4[h], x = move.cx + dx, y = move.cy + dy;
@@ -277,6 +278,19 @@ function reactionExposure(x, y, tick, rays) {
     best = Math.max(best, r.confidence * (distance <= 2.5 ? 1.25 : distance <= 4.5 ? 0.9 : 0.65));
   }
   return best;
+}
+
+function imminentReaction(me, game, rivals, dir) {
+  const points = motion(me, dir), guard = me.effects?.spawn_guard || 0;
+  // A shield can cover a shot before the next callback. Use only the enemy's
+  // current move and a possible turret turn, without guessing another step.
+  const rays = reactionRays(game, rivals, false);
+  for (let t = 1; t <= 2; t++) {
+    if (t < guard) continue;
+    const [x, y] = points[t * 2];
+    if (reactionExposure(x, y, t, rays) > 0) return true;
+  }
+  return false;
 }
 
 function risk(me, dir, shells, rays, blasts, response = []) {
@@ -391,7 +405,8 @@ function onIdle(me, rivals, game) {
     }
     if (me.skillCd === 0 && !me.shieldHp &&
         ((best.hpLoss > 0 && best.firstHit <= 4) ||
-         (me.hp <= 2 && nearest && nearest.range <= 3 && best.exposure > 0.85))) {
+         (me.hp <= 2 && nearest && nearest.range <= 3 && best.exposure > 0.85) ||
+         (me.hp === 1 && imminentReaction(me, game, rivals, dir)))) {
       me.useSkill();
       shielding = true;
     }
