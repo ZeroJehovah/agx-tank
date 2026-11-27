@@ -90,6 +90,19 @@ for (const fixture of distantCellFixtures) {
   });
 }
 
+const selectedStepFixtures = JSON.parse(fs.readFileSync(
+  path.join(__dirname, 'fixtures/selected-rival-step.json'), 'utf8'));
+for (const fixture of selectedStepFixtures) {
+  const behavior = fixture.tick === 111 ? 'keep an available step away from the reserved tile' :
+    fixture.tick === 738 ? 'keep waiting when no selected step enters the reserved tile' :
+    fixture.tick === 64 ? 'still reroute a step into a moving rival destination' :
+    'queue the counter-shot only once after rerouting';
+  test(`${behavior} at ${fixture.job.slice(0, 8)}:${fixture.tick}`, () => {
+    const out = agent()(structuredClone(fixture.observation));
+    assert.deepEqual(JSON.parse(JSON.stringify(out.commands)), fixture.expected_commands);
+  });
+}
+
 test('fire requires a ready gun even when already lined up', () => {
   const rivals = [{ seat: 2, x: 10.5, y: 7.5, cell: [10, 7], moving: false, turret: 2 }];
   const act = agent();
