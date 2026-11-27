@@ -76,6 +76,20 @@ test('do not reserve a hypothetical second step beyond the rival current destina
   assert.equal(nextBodyDirection(agent()(o), o.me.hull), 1);
 });
 
+test('approach a distant star before reconsidering its moving rival on the next observation', () => {
+  const o = starBesideMovingRival({x: 12.5, cell: [12, 9]});
+  assert.equal(nextBodyDirection(agent()(o), o.me.hull), 1);
+});
+
+const distantCellFixtures = JSON.parse(fs.readFileSync(
+  path.join(__dirname, 'fixtures/distant-rival-destinations.json'), 'utf8'));
+for (const fixture of distantCellFixtures) {
+  test(`keep the available next step past a distant rival destination at ${fixture.job.slice(0, 8)}:${fixture.tick}`, () => {
+    const o = structuredClone(fixture.observation);
+    assert.equal(nextBodyDirection(agent()(o), o.me.hull), fixture.expected_direction);
+  });
+}
+
 test('fire requires a ready gun even when already lined up', () => {
   const rivals = [{ seat: 2, x: 10.5, y: 7.5, cell: [10, 7], moving: false, turret: 2 }];
   const act = agent();

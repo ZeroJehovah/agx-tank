@@ -2,7 +2,7 @@
  * 方法类别: 规则与状态机
  * 核心思路: 争夺星核和补给前，比较短距离移动中的炮弹、爆炸和受瞄准风险。
  * 数据与训练: 只使用比赛提供的观察；没有训练参数。
- * 本版改动: 避开可见对手已开始移动的目的格，避免误入已被占用的下一格。
+ * 本版改动: 下一步避开可见对手已开始移动的目的格，远处路线待靠近后重新观察。
 END */
 // Based on the official Controller example for AGX tank rsi-tank-3.1.
 // https://agx.cool/#/docs/tank
@@ -377,11 +377,12 @@ function onIdle(me, rivals, game) {
   let nearest = null;
   for (const r of rivals) {
     occupied.add(key(...r.cell));
-    // Rival cell reports its occupied square during a move, not the reserved
-    // destination. Avoid that committed destination too, without another step.
+    // Rival cell can still report the square it is leaving. Avoid its committed
+    // destination for our next step; reobserve before routing around distant moves.
     if (r.moving) {
       const destination = committedMove(r, true);
-      occupied.add(key(Math.floor(destination.cx), Math.floor(destination.cy)));
+      const x = Math.floor(destination.cx), y = Math.floor(destination.cy);
+      if (Math.abs(x - me.cell[0]) + Math.abs(y - me.cell[1]) === 1) occupied.add(key(x, y));
     }
     const range = Math.hypot(r.x - me.x, r.y - me.y);
     if (!nearest || range < nearest.range) nearest = {r, range};
