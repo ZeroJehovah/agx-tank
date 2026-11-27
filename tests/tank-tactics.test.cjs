@@ -103,6 +103,18 @@ test('an incoming shell can justify fire without a visible tank when shield is c
   assert.deepEqual(types(agent()(o)), ['fire']);
 });
 
+test('aim head-on when the diagonal interception would miss by half a tile', () => {
+  const o = snapshot({
+    me: { x: 8.1667, y: 18.5, cell: [7, 18], moving: true, hull: 3, turret: 0, skillCd: 41 },
+    rivals: [{ seat: 2, x: 3.5, y: 18.5, cell: [3, 18], moving: false, hull: 1,
+      turret: 0, hp: 3, effects: { spawn_guard: 14 } }],
+    shells: [[5.5, 18.5, 2, 2]],
+  });
+  const out = agent()(o);
+  assert.deepEqual(types(out), ['aim', 'fire']);
+  assert.equal(out.commands[0].dir, 6);
+});
+
 test('finish moving onto a visible star before making another course change', () => {
   const o = snapshot({
     me: { x: 10.5, y: 8.1667, cell: [10, 7], moving: true, hull: 0 },

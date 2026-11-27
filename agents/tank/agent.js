@@ -2,7 +2,7 @@
  * 方法类别: 规则与状态机
  * 核心思路: 争夺星核和补给前，比较短距离移动中的炮弹、爆炸和受瞄准风险。
  * 数据与训练: 只使用比赛提供的观察；没有训练参数。
- * 本版改动: 识别己方反弹炮弹的风险，并按射线方向判定网格边界的遮挡。
+ * 本版改动: 校正炮弹归属、格角遮挡、射线末端接触和半格擦过时的拦截判断。
 END */
 // Based on the official Controller example for AGX tank rsi-tank-3.1.
 // https://agx.cool/#/docs/tank
@@ -199,8 +199,10 @@ function interceptShot(me, game, shells, dir) {
       const elapsed = 2 * delay + i;
       if (best && elapsed >= best.elapsed) break;
       const x = x0 + dx * i / 2, y = y0 + dy * i / 2;
+      // A half-tile separation is a near miss in recorded referee events.
+      // Standard shells occupy half-grid points, so this requires overlap.
       if (threats.some(({shell: s, impact}) => elapsed < impact &&
-          (x - s.x - s.dx * elapsed / 2) ** 2 + (y - s.y - s.dy * elapsed / 2) ** 2 <= 0.25)) {
+          (x - s.x - s.dx * elapsed / 2) ** 2 + (y - s.y - s.dy * elapsed / 2) ** 2 < 0.25)) {
         best = {dir: shotDir, elapsed};
         break;
       }
