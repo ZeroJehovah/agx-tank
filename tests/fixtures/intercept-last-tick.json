@@ -1,0 +1,149 @@
+{
+  "job": "6f77b59a-fb33-4ff1-9ee7-84e837ea24b0",
+  "seat": 2,
+  "tick": 75,
+  "observation": {
+    "tick": 75,
+    "first": false,
+    "size": 21,
+    "center": [
+      10.5,
+      10.5
+    ],
+    "me": {
+      "seat": 2,
+      "x": 10.5,
+      "y": 12.1667,
+      "cell": [
+        10,
+        12
+      ],
+      "moving": true,
+      "hull": 2,
+      "turret": 7,
+      "hp": 1,
+      "ammo": 3,
+      "fireCd": 0,
+      "reload": 7,
+      "skill": "shield",
+      "skillCd": 111,
+      "effects": {},
+      "shieldHp": 0,
+      "pierce": false,
+      "bombCd": 0,
+      "bombActive": false,
+      "lives": 3,
+      "score": 8,
+      "kills": 0,
+      "deaths": 0,
+      "stars": 1
+    },
+    "rivals": [
+      {
+        "seat": 3,
+        "x": 10.5,
+        "y": 8.5,
+        "cell": [
+          10,
+          8
+        ],
+        "moving": false,
+        "hull": 3,
+        "turret": 4,
+        "hp": 3,
+        "effects": {}
+      }
+    ],
+    "board": [
+      [
+        0,
+        6,
+        3,
+        1
+      ],
+      [
+        1,
+        6,
+        3,
+        1
+      ],
+      [
+        2,
+        8,
+        3,
+        1
+      ],
+      [
+        3,
+        6,
+        3,
+        1
+      ]
+    ],
+    "shells": [
+      [
+        10.5,
+        9.5,
+        4,
+        3
+      ]
+    ],
+    "pickups": [],
+    "bombs": [],
+    "events": [
+      [
+        "hit_taken",
+        0,
+        1
+      ]
+    ],
+    "map": [
+      "sssssssssssssssssssss",
+      "s.....mm..bb..bb....s",
+      "s...gb...g..m.bbm...s",
+      "s....gmg..m.wbb.w...s",
+      "s.mw.bbb.....gb...g.s",
+      "sbb...w..bbgw...bgb.s",
+      "sbbbb.gwm.m.g.gwbm.ms",
+      "s..bg....g....w.bg.ms",
+      "s.mw.wg..s.g..m.....s",
+      "sb...g..g...sg.b..g.s",
+      "sb.m.bm.......mb.m.bs",
+      "s.g..b.gs...g..g...bs",
+      "s.....m..g.s..gw.wm.s",
+      "sm.gb.w....g....gb..s",
+      "sm.mbwg.g.m.mwg.bbbbs",
+      "s.bgb...wgbb..w...bbs",
+      "s.g...bg.....bbb.wm.s",
+      "s...w.bbw.m..gmg....s",
+      "s...mbb.m..g...bg...s",
+      "s....bb..bb..mm.....s",
+      "sssssssssssssssssssss"
+    ]
+  },
+  "expected": [
+    {
+      "type": "aim",
+      "dir": 0
+    },
+    {
+      "type": "fire"
+    },
+    {
+      "type": "turn",
+      "side": "right"
+    },
+    {
+      "type": "go"
+    }
+  ],
+  "original": [
+    {
+      "type": "turn",
+      "side": "right"
+    },
+    {
+      "type": "go"
+    }
+  ]
+}

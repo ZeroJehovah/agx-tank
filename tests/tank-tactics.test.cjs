@@ -113,8 +113,33 @@ test('do not delay a stationary body command to add a turret turn', () => {
   assert.deepEqual(types(agent()(committedThreat({moving: false, y: 11.5}))), ['go']);
 });
 
-test('one remaining movement tick cannot fit the new turn and shot', () => {
-  assert.deepEqual(types(agent()(committedThreat({y: 11.1667}))), ['go']);
+test('fire alongside the next body command after the last movement tick', () => {
+  const out = agent()(committedThreat({y: 11.1667}));
+  assert.deepEqual(types(out), ['aim', 'fire', 'go']);
+  assert.equal(out.commands[0].dir, 0);
+});
+
+test('turn and fire after the final movement tick before the recorded fatal hit', () => {
+  const fixture = JSON.parse(fs.readFileSync(
+    path.join(__dirname, 'fixtures/intercept-last-tick.json'), 'utf8'));
+  assert.deepEqual(JSON.parse(JSON.stringify(agent()(fixture.observation).commands)), fixture.expected);
+});
+
+test('a current-tick impact is too early for a last-tick turret turn', () => {
+  const out = agent()(committedThreat({y: 11.1667}, [[10.5, 10.5, 4, 1]]));
+  assert.deepEqual(types(out), ['go']);
+});
+
+test('a last-tick interception still requires usable ammunition and cooldown', () => {
+  for (const me of [{ammo: 0}, {fireCd: 1}]) {
+    const out = agent()(committedThreat({y: 11.1667, ...me}));
+    assert(!types(out).includes('fire'));
+  }
+});
+
+test('a last-tick own shell cannot be stopped by firing at it', () => {
+  const out = agent()(committedThreat({y: 11.1667}, [[10.5, 9.5, 4, 0]]));
+  assert(!types(out).includes('fire'));
 });
 
 test('intercept a visible shell that catches the selected next step', () => {

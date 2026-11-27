@@ -287,11 +287,11 @@ function interceptShot(me, game, shells, dir, rivals) {
     (dir !== null ? interceptPlannedPath(me, game, shells, rivals, threats) : null);
 }
 
-// Use turret slots inside the current move to intercept a visible shell
-// threatening the already selected body path after that move has completed.
+// Turn during the current move, then fire before or alongside the next body
+// command to intercept a visible shell threatening the selected path.
 function interceptPlannedPath(me, game, shells, rivals, threats) {
   const own = committedMove(me);
-  if (own.remaining < 2) return null;
+  if (own.remaining < 1) return null;
   const canceledBeforeFire = visibleClashesDuringAim(me, rivals, shells);
   // A visible rival can consume the incoming shell before our next-tick shot.
   // Use only guaranteed current-tick contact: committed movement, or a disk
