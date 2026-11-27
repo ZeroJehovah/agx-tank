@@ -2,7 +2,7 @@
  * 方法类别: 规则与状态机
  * 核心思路: 争夺星核和补给前，比较短距离移动中的炮弹、爆炸和受瞄准风险。
  * 数据与训练: 只使用比赛提供的观察；没有训练参数。
- * 本版改动: 将可见的己方反弹炮弹纳入避弹和开盾判断，但不尝试用同属炮弹拦截。
+ * 本版改动: 识别己方反弹炮弹的风险，并按射线方向判定网格边界的遮挡。
 END */
 // Based on the official Controller example for AGX tank rsi-tank-3.1.
 // https://agx.cool/#/docs/tank
@@ -150,8 +150,10 @@ function motion(me, dir) {
 // The straight segment ends at an obstacle; later ricochets can be reevaluated when visible.
 function clearRay(game, x, y, dx, dy, samples) {
   for (let i = 1; i <= samples; i++) {
-    const px = Math.floor(x + dx * (i - 1) / 2), py = Math.floor(y + dy * (i - 1) / 2);
-    const nx = Math.floor(x + dx * i / 2), ny = Math.floor(y + dy * i / 2);
+    // At a grid line, use the cell just ahead along the ray. Plain floor
+    // chooses the wrong side of north/west boundaries and diagonal corners.
+    const px = Math.floor(x + dx * ((i - 1) / 2 + 1e-7)), py = Math.floor(y + dy * ((i - 1) / 2 + 1e-7));
+    const nx = Math.floor(x + dx * (i / 2 + 1e-7)), ny = Math.floor(y + dy * (i / 2 + 1e-7));
     if (solid(game, nx, ny) || (px !== nx && py !== ny && solid(game, nx, py) && solid(game, px, ny))) return (i - 1) / 2;
   }
   return samples / 2;

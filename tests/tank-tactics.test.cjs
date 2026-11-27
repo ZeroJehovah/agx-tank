@@ -229,6 +229,38 @@ test('pause the next step before crossing our own returning diagonal shell', () 
   assert.equal(nextBodyDirection(agent()(o), o.me.hull), null);
 });
 
+test('diagonal shots can pass a single corner wall in every rotation', () => {
+  for (const [dx, dy, dir] of [[1, -1, 1], [1, 1, 3], [-1, 1, 5], [-1, -1, 7]]) {
+    for (const block of [[10 + dx, 10, 's'], [10, 10 + dy, 's']]) {
+      const o = snapshot({
+        me: { turret: dir, skillCd: 30 }, blocks: [block],
+        rivals: [{ seat: 2, x: 10.5 + dx * 2, y: 10.5 + dy * 2,
+          cell: [10 + dx * 2, 10 + dy * 2], moving: false, turret: dir }],
+      });
+      assert(types(agent()(o)).includes('fire'), `direction ${dir}, wall ${block}`);
+    }
+  }
+});
+
+test('two corner walls block a diagonal shot in every rotation', () => {
+  for (const [dx, dy, dir] of [[1, -1, 1], [1, 1, 3], [-1, 1, 5], [-1, -1, 7]]) {
+    const o = snapshot({
+      me: { turret: dir, skillCd: 30 }, blocks: [[10 + dx, 10, 's'], [10, 10 + dy, 's']],
+      rivals: [{ seat: 2, x: 10.5 + dx * 2, y: 10.5 + dy * 2,
+        cell: [10 + dx * 2, 10 + dy * 2], moving: false, turret: dir }],
+    });
+    assert(!types(agent()(o)).includes('fire'), `direction ${dir}`);
+  }
+});
+
+test('do not treat a wall beside the shell corner as protection for the next move', () => {
+  const o = snapshot({
+    me: { x: 16.5, y: 4.1667, cell: [16, 3], moving: true, hull: 0, hp: 1, skillCd: 11 },
+    shells: [[11.5, 7.5, 1, 0]], pickups: [['star', 16.5, 2.5]], blocks: [[15, 4, 'b']],
+  });
+  assert.equal(nextBodyDirection(agent()(o), o.me.hull), null);
+});
+
 test('shield before a close rival turns to shoot the unfinished move at one HP', () => {
   const o = snapshot({
     me: { x: 12.5, y: 10.8333, cell: [12, 11], moving: true, hull: 2, turret: 6, hp: 1 },
