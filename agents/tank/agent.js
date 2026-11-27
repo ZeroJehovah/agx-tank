@@ -2,7 +2,7 @@
  * 方法类别: 规则与状态机
  * 核心思路: 争夺星核和补给前，比较短距离移动中的炮弹、爆炸和受瞄准风险。
  * 数据与训练: 只使用比赛提供的观察；没有训练参数。
- * 本版改动: 最后一点血时比较修理包和星核的实际路径，避免为更远的星核放弃补血。
+ * 本版改动: 将可见的己方反弹炮弹纳入避弹和开盾判断，但不尝试用同属炮弹拦截。
 END */
 // Based on the official Controller example for AGX tank rsi-tank-3.1.
 // https://agx.cool/#/docs/tank
@@ -160,9 +160,11 @@ function clearRay(game, x, y, dx, dy, samples) {
 function shellRays(me, game) {
   const rays = [];
   for (const s of game.shells) {
-    if (s.owner === me.seat) continue;
     const [dx, dy] = DIRS8[s.dir];
-    rays.push({x: s.x, y: s.y, dx, dy, samples: clearRay(game, s.x, s.y, dx, dy, SAMPLES) * 2});
+    // Our own shell can hit us after ricocheting. Keep it in the damage risk,
+    // but retain ownership because only different owners' shells can clash.
+    rays.push({x: s.x, y: s.y, dx, dy, owner: s.owner,
+      samples: clearRay(game, s.x, s.y, dx, dy, SAMPLES) * 2});
   }
   return rays;
 }
@@ -173,6 +175,7 @@ function interceptShot(me, game, shells, dir) {
   const guard = me.effects?.spawn_guard || 0;
   const threats = [];
   for (const s of shells) {
+    if (s.owner === me.seat) continue;
     for (let i = 0; i <= s.samples; i++) {
       const [x, y] = points[i];
       const ux = x - s.x - s.dx * i / 2, uy = y - s.y - s.dy * i / 2;

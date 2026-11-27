@@ -194,6 +194,41 @@ test('use shield against an immediate shell when side exits are blocked', () => 
   assert.equal(types(agent()(o))[0], 'skill');
 });
 
+test('shield against our own returning shell when it cannot be dodged', () => {
+  const o = snapshot({
+    me: { hp: 1 }, shells: [[11.5, 9.5, 5, 0]],
+    blocks: [[9, 10, 's'], [10, 11, 's']],
+  });
+  assert.equal(types(agent()(o))[0], 'skill');
+});
+
+test('do not attempt to intercept a shell with the same owner', () => {
+  const o = snapshot({
+    me: { hp: 1, skillCd: 30, hull: 2, turret: 1 }, shells: [[12.5, 8.5, 5, 0]],
+    blocks: [[9, 10, 's'], [10, 11, 's']],
+  });
+  assert(!types(agent()(o)).includes('fire'));
+  o.shells[0][3] = 2;
+  assert(types(agent()(o)).includes('fire'));
+});
+
+test('our outgoing shell does not spend shield or change the pickup route', () => {
+  const o = snapshot({
+    me: { hp: 1, hull: 1 }, shells: [[11.5, 9.5, 1, 0]], pickups: [['star', 12.5, 10.5]],
+  });
+  const out = agent()(o);
+  assert.equal(nextBodyDirection(out, o.me.hull), 1);
+  assert(!types(out).includes('skill'));
+});
+
+test('pause the next step before crossing our own returning diagonal shell', () => {
+  const o = snapshot({
+    me: { x: 12.1667, y: 10.5, cell: [11, 10], moving: true, hull: 3, hp: 1, skillCd: 12 },
+    shells: [[14.5, 14.5, 7, 0]], pickups: [['star', 10.5, 10.5]],
+  });
+  assert.equal(nextBodyDirection(agent()(o), o.me.hull), null);
+});
+
 test('shield before a close rival turns to shoot the unfinished move at one HP', () => {
   const o = snapshot({
     me: { x: 12.5, y: 10.8333, cell: [12, 11], moving: true, hull: 2, turret: 6, hp: 1 },
