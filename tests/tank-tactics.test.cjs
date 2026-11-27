@@ -24,6 +24,45 @@ function snapshot({ me = {}, rivals = [], shells = [], pickups = [], bombs = [],
 
 const types = out => Array.from(out.commands, c => c.type);
 
+const queuedReactionInputs = JSON.parse(fs.readFileSync(
+  path.join(__dirname, 'fixtures/queued-reaction-observations.json'), 'utf8'));
+const queuedReaction = tick => structuredClone(
+  queuedReactionInputs.find(row => row.tick === tick).observation);
+
+test('shield before a visible rival can hit on the third tick of turn and go', () => {
+  const out = agent()(queuedReaction(449));
+  assert.deepEqual(types(out), ['skill', 'turn', 'go']);
+  assert.equal(nextBodyDirection(out, 2), 1);
+});
+
+test('shield covers the third tick while a straight go waits for the current move', () => {
+  assert.deepEqual(types(agent()(queuedReaction(605))), ['skill', 'go']);
+});
+
+test('save the shield when the next straight command permits an earlier observation', () => {
+  const o = queuedReaction(449);
+  Object.assign(o.me, {moving: false, x: 14.5, y: 11.5, cell: [14, 11], hull: 1});
+  assert.deepEqual(types(agent()(o)), ['go']);
+});
+
+test('spawn protection covering the body queue does not spend a shield', () => {
+  const o = queuedReaction(449);
+  o.me.effects = {spawn_guard: 6};
+  assert(!types(agent()(o)).includes('skill'));
+});
+
+test('the longer reaction window does not broaden the one-HP trigger', () => {
+  const o = queuedReaction(449);
+  o.me.hp = 2;
+  assert(!types(agent()(o)).includes('skill'));
+});
+
+test('a shield still cooling cannot protect a longer body queue immediately', () => {
+  const o = queuedReaction(449);
+  o.me.skillCd = 1;
+  assert(!types(agent()(o)).includes('skill'));
+});
+
 function nextBodyDirection(out, heading) {
   for (const c of out.commands) {
     if (c.type === 'go') return heading;
