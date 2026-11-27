@@ -51,9 +51,11 @@ class Release:
                              timeout=min(18, remaining)) as res:
                     status, doc = res.status, read_json(res, token)
                     retry = retry_after(res.headers.get("Retry-After"), min(2 ** attempt, 10))
-            except OSError:
+            except OSError as err:
                 if attempt == 3:
                     raise
+                output(status="retry_pending", endpoint=endpoint, error_type=type(err).__name__,
+                       retry_after_seconds=2 ** attempt)
                 self.pause(2 ** attempt)
                 continue
             if status in allowed:
@@ -63,6 +65,8 @@ class Release:
             if status not in TRANSIENT or attempt == 3:
                 detail = doc.get("detail") if isinstance(doc, dict) else None
                 raise RuntimeError(f"AGX HTTP {status} for {endpoint}: {detail if isinstance(detail, str) else ''}")
+            output(status="retry_pending", endpoint=endpoint, http_status=status, retry_after_seconds=round(retry, 1),
+                   detail=doc.get("detail") if isinstance(doc, dict) else None)
             self.pause(retry)
 
     def get(self, endpoint, **kwargs):
