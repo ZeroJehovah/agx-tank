@@ -2,7 +2,7 @@
  * 方法类别: 规则与状态机
  * 核心思路: 争夺星核和补给前，比较短距离移动中的炮弹、爆炸和受瞄准风险。
  * 数据与训练: 只使用比赛提供的观察；没有训练参数。
- * 本版改动: 最后一点血时比较修理包和星核的实际路径，避免为更远的星核放弃补血。
+ * 本版改动: 多名可见对手在两拍内可能打出致命夹击时提前开盾。
 END */
 // Based on the official Controller example for AGX tank rsi-tank-3.1.
 // https://agx.cool/#/docs/tank
@@ -284,11 +284,18 @@ function imminentReaction(me, game, rivals, dir) {
   const points = motion(me, dir), guard = me.effects?.spawn_guard || 0;
   // A shield can cover a shot before the next callback. Use only the enemy's
   // current move and a possible turret turn, without guessing another step.
-  const rays = reactionRays(game, rivals, false);
-  for (let t = 1; t <= 2; t++) {
-    if (t < guard) continue;
-    const [x, y] = points[t * 2];
-    if (reactionExposure(x, y, t, rays) > 0) return true;
+  // Count each rival at most once: its alternative firing lanes are one gun.
+  // More than one HP requires several distinct potential attackers.
+  let threats = 0;
+  for (const rival of rivals) {
+    const rays = reactionRays(game, [rival], false);
+    let canHit = false;
+    for (let t = 1; t <= 2; t++) {
+      if (t < guard) continue;
+      const [x, y] = points[t * 2];
+      if (reactionExposure(x, y, t, rays) > 0) { canHit = true; break; }
+    }
+    if (canHit && ++threats >= me.hp) return true;
   }
   return false;
 }
@@ -412,7 +419,7 @@ function onIdle(me, rivals, game) {
     if (me.skillCd === 0 && !me.shieldHp &&
         ((best.hpLoss > 0 && best.firstHit <= 4) ||
          (me.hp <= 2 && nearest && nearest.range <= 3 && best.exposure > 0.85) ||
-         (me.hp === 1 && imminentReaction(me, game, rivals, dir)))) {
+         (rivals.length >= me.hp && imminentReaction(me, game, rivals, dir)))) {
       me.useSkill();
       shielding = true;
     }
