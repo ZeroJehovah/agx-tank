@@ -320,8 +320,9 @@ function interceptShot(me, game, shells, dir, rivals) {
     }
   }
   // Aim during the final cooldown tick; the queued shot is ready next tick.
-  // Keep the current body schedule and require the same visible-path checks.
-  if (me.fireCd === 1) return threats.length && dir !== null ?
+  // The committed move may still need protection when the next action is
+  // to wait. The planned-path helper excludes stationary tanks as before.
+  if (me.fireCd === 1) return threats.length ?
     interceptPlannedPath(me, game, shells, rivals, threats) : null;
   if (!threats.length) return interceptCommittedMove(me, game, shells, rivals);
   const own = committedMove(me);
