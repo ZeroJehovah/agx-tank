@@ -3,53 +3,21 @@
 
 import argparse
 from collections import Counter, defaultdict
-from datetime import datetime, timezone
-from email.utils import parsedate_to_datetime
 import hashlib
 import json
 import os
 from pathlib import Path
-import stat
 import sys
 import tempfile
 import time
-from urllib.error import HTTPError, URLError
-from urllib.request import HTTPRedirectHandler, Request, build_opener
 from uuid import UUID
 
-
-BASE = "https://agx.cool/api/v1"
-COMPETITION = "4e549814-238e-529f-a048-6dc71fadd109"
-RULES = "rsi-tank-3.1"
-DATA = Path(__file__).resolve().parents[2] / "data"
-KEY = Path.home() / ".config/agx-tank/api-key"
-
-
-class NoRedirect(HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
-
-
-def retry_after(header, fallback):
-    if not header:
-        return fallback
-    if header.isdecimal():
-        return max(1, int(header))
-    try:
-        return max(1, (parsedate_to_datetime(header) - datetime.now(timezone.utc)).total_seconds())
-    except (TypeError, ValueError):
-        return fallback
+from tank_agx import COMPETITION, DATA, RULES, agx_client, read_key, request, retry_after
 
 
 def fetch(client, endpoint, token=None, pending=False, media="application/json"):
-    headers = {"Accept": media}
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
     for attempt in range(4):
-        try:
-            res = client.open(Request(BASE + endpoint, headers=headers), timeout=18)
-        except HTTPError as err:
-            res = err
+        res = request(client, endpoint, token, media=media)
         if res.status == 200:
             return res
         code = res.status
@@ -84,12 +52,8 @@ def download(client, endpoint, destination, token=None):
 
 
 def synchronize(limit):
-    if stat.S_IMODE(KEY.stat().st_mode) != 0o600:
-        raise ValueError("Expected AGX API key file permissions of 600")
-    token = KEY.read_text(encoding="ascii").strip()
-    if not token:
-        raise ValueError("Empty AGX API key")
-    client = build_opener(NoRedirect)
+    token = read_key()
+    client = agx_client()
     query = f"/jobs?mine=true&competition_id={COMPETITION}&status=succeeded&limit={limit}"
     with fetch(client, query, token) as res:
         jobs = json.load(res)["items"]
@@ -216,5 +180,5 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (ValueError, KeyError, RuntimeError, OSError, URLError) as err:
+    except (ValueError, KeyError, RuntimeError, OSError) as err:
         sys.exit(str(err))
