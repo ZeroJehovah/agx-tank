@@ -482,6 +482,25 @@ function imminentReaction(me, game, rivals, dir) {
   return false;
 }
 
+// At one HP, a visible diagonal shell may reflect into the selected path
+// before another decision. Bound this precaution to one reflection and the
+// next three ticks; unknown bounce history never becomes certain damage.
+function imminentReflectedShell(me, game, dir) {
+  if (me.hp !== 1 || me.effects?.spawn_guard) return false;
+  const points = motion(me, dir, 3);
+  for (const shell of game.shells) {
+    if (shell.owner === me.seat || shell.dir % 2 === 0) continue;
+    const reflected = ownRicochetPath(game, shell);
+    for (let half = 1; half < reflected.length && half <= 6; half++) {
+      const p = reflected[half];
+      if (!p) continue;
+      const [x, y] = points[half + half % 2];
+      if ((x - p[0]) ** 2 + (y - p[1]) ** 2 < 0.25) return true;
+    }
+  }
+  return false;
+}
+
 function risk(me, dir, shells, rays, blasts, response = []) {
   const points = motion(me, dir), hits = [], directThreats = new Set();
   for (const s of shells) {
@@ -636,7 +655,8 @@ function onIdle(me, rivals, game, avoidCommitted = false) {
     if (me.skillCd === 0 && !me.shieldHp &&
         ((best.hpLoss > 0 && best.firstHit <= 4) ||
          (me.hp <= 2 && nearest && nearest.range <= 3 && best.exposure > 0.85) ||
-         (me.hp === 1 && imminentReaction(me, game, rivals, dir)))) {
+         (me.hp === 1 && imminentReaction(me, game, rivals, dir)) ||
+         imminentReflectedShell(me, game, dir))) {
       me.useSkill();
       shielding = true;
     }
