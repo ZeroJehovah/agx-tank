@@ -2,7 +2,7 @@
  * 方法类别: 规则与状态机
  * 核心思路: 争夺星核和补给前，比较短距离移动中的炮弹、爆炸和受瞄准风险。
  * 数据与训练: 只使用比赛提供的观察；没有训练参数。
- * 本版改动: 最后一点血时比较修理包和星核的实际路径，避免为更远的星核放弃补血。
+ * 本版改动: 低血移动中护盾只剩一拍冷却时，用炮塔指令把开盾排到下一拍。
 END */
 // Based on the official Controller example for AGX tank rsi-tank-3.1.
 // https://agx.cool/#/docs/tank
@@ -81,7 +81,7 @@ function attackOptions(me, game, rivals, prefix = 0) {
   const targets = rivals.filter(r => Math.hypot(r.x - me.x, r.y - me.y) <= 7.5).map(r => {
     const move = committedMove(r, true);
     return {
-      pos: Array.from({length: 10}, (_, t) => targetAt(r, move, t)),
+      pos: Array.from({length: 10 + prefix}, (_, t) => targetAt(r, move, t)),
       guard: r.effects?.spawn_guard || 0,
       finisher: r.hp === 1 && !r.effects?.shield ? 0.7 : 0,
     };
@@ -384,6 +384,7 @@ function onIdle(me, rivals, game) {
   const intent = strategicPlan(me, game, nearest, attacks.best, occupied, blasts.union);
   let dir = intent.dir;
   let shielding = false;
+  let shieldDelay = 0;
   let intercept = null;
   if (rivals.length || game.shells.length || blasts.bombs.length) {
     const shells = shellRays(me, game), rays = aimRays(game, rivals);
@@ -415,6 +416,16 @@ function onIdle(me, rivals, game) {
          (me.hp === 1 && imminentReaction(me, game, rivals, dir)))) {
       me.useSkill();
       shielding = true;
+    } else if (me.hp === 1 && me.skillCd === 1 && !me.shieldHp &&
+        committedMove(me).remaining > 1 && best.hpLoss === 0 &&
+        imminentReaction(me, game, rivals, dir)) {
+      // A body wait can share a tick with skill. Two turret commands cannot:
+      // aim keeps our heading and queues shield after this tick's cooldown.
+      // The ongoing move locks the body through both commands anyway.
+      me.aim(me.turret);
+      me.useSkill();
+      shielding = true;
+      shieldDelay = 1;
     }
     if (!shielding && best.hpLoss > 0) intercept = interceptShot(me, game, shells, dir);
   }
@@ -425,13 +436,13 @@ function onIdle(me, rivals, game) {
       if (!shielding && attacks.aimed) me.fire();
       // The body cannot start a new command this tick anyway. The ready gun
       // can fire right after shield without postponing the next body command.
-      else if (shielding && committedMove(me).remaining > 1 &&
-          attackOptions(me, game, rivals, 1).aimed) me.fire();
+      else if (shielding && committedMove(me).remaining > shieldDelay + 1 &&
+          attackOptions(me, game, rivals, shieldDelay + 1).aimed) me.fire();
     }
     me.face(dir); me.go(); return;
   }
   if (intercept || intent.shoot || (!intent.escaping && (intent.dir !== null || shielding))) {
-    const shot = intercept || (shielding ? attackOptions(me, game, rivals, 1).best : attacks.best);
+    const shot = intercept || (shielding ? attackOptions(me, game, rivals, shieldDelay + 1).best : attacks.best);
     if (shot) {
       if (me.turret !== shot.dir) me.aim(shot.dir);
       me.fire();

@@ -210,6 +210,44 @@ test('shield from a moving rival firing at its next completed cell', () => {
   assert.equal(types(agent()(o))[0], 'skill');
 });
 
+function shieldCoolingOneTick(me = {}, blocks = []) {
+  return snapshot({
+    me: { x: 10.1667, y: 6.5, cell: [9, 6], moving: true, hull: 3, turret: 3,
+      hp: 1, skillCd: 1, ...me },
+    rivals: [{ seat: 2, x: 9.8333, y: 7.5, cell: [9, 7], moving: true, hull: 3, turret: 0, hp: 2 }],
+    blocks,
+  });
+}
+
+test('queue shield after cooldown ends while the current move locks the body', () => {
+  const o = shieldCoolingOneTick();
+  const out = agent()(o);
+  assert.deepEqual(types(out), ['aim', 'skill', 'go']);
+  assert.equal(out.commands[0].dir, o.me.turret);
+});
+
+test('predict the shot after both the cooldown delay and shield command', () => {
+  const o = shieldCoolingOneTick({ turret: 0 });
+  o.rivals = [{ seat: 2, x: 8.5, y: 5.5, cell: [8, 5], moving: false,
+    hull: 3, turret: 0, hp: 2, effects: {} }];
+  const out = agent()(o);
+  assert.deepEqual(types(out), ['aim', 'skill', 'aim', 'fire']);
+  assert.equal(out.commands[2].dir, 7);
+});
+
+test('do not schedule shield before a longer cooldown has finished', () => {
+  assert(!types(agent()(shieldCoolingOneTick({ skillCd: 2 }))).includes('skill'));
+});
+
+test('do not delay a body command when the current move is about to finish', () => {
+  assert(!types(agent()(shieldCoolingOneTick({ x: 9.8333 }))).includes('skill'));
+});
+
+test('do not schedule a cooling shield through cover or spawn protection', () => {
+  assert(!types(agent()(shieldCoolingOneTick({ effects: { spawn_guard: 10 } }))).includes('skill'));
+  assert(!types(agent()(shieldCoolingOneTick({}, [[9, 7, 's'], [10, 7, 's']]))).includes('skill'));
+});
+
 test('save the shield when steel blocks the low-health reaction shot', () => {
   const o = snapshot({
     me: { x: 9.5, y: 11.8333, cell: [9, 12], moving: true, hull: 2, turret: 1, hp: 1 },
