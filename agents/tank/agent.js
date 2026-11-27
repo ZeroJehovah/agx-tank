@@ -2,7 +2,7 @@
  * 方法类别: 规则与状态机
  * 核心思路: 争夺星核和补给前，比较短距离移动中的炮弹、爆炸和受瞄准风险。
  * 数据与训练: 只使用比赛提供的观察；没有训练参数。
- * 本版改动: 最后一点血时，护盾预判覆盖下一次转向前进队列结束前的观察空窗。
+ * 本版改动: 最后一点血时，护盾预判覆盖车身队列；延长窗口需有实际半步炮弹接触。
 END */
 // Based on the official Controller example for AGX tank rsi-tank-3.1.
 // https://agx.cool/#/docs/tank
@@ -280,6 +280,20 @@ function reactionExposure(x, y, tick, rays) {
   return best;
 }
 
+// A continuous diagonal lane can pass near the tank even though neither
+// projectile half-step reaches it. Test possible integer launch ticks.
+function reactionCanContact(x, y, tick, ray) {
+  for (let launch = ray.fireAt; launch <= Math.min(tick, ray.lastLaunch); launch++) {
+    for (const half of [0.5, 1]) {
+      const elapsed = tick - launch + half;
+      if (elapsed > ray.reach) continue;
+      const dx = x - ray.x - ray.dx * elapsed, dy = y - ray.y - ray.dy * elapsed;
+      if (dx * dx + dy * dy < 0.25) return true;
+    }
+  }
+  return false;
+}
+
 function imminentReaction(me, game, rivals, dir) {
   const points = motion(me, dir), guard = me.effects?.spawn_guard || 0;
   // A pending body queue can block observation for longer than two ticks.
@@ -291,7 +305,10 @@ function imminentReaction(me, game, rivals, dir) {
   for (let t = 1; t <= Math.min(horizon, LOOK_TICKS); t++) {
     if (t < guard) continue;
     const [x, y] = points[t * 2];
-    if (reactionExposure(x, y, t, rays) > 0) return true;
+    // Keep the original immediate protection. Beyond two ticks, spend the
+    // shield only when a sampled shot can contact the planned tank position.
+    if (reactionExposure(x, y, t, rays) > 0 &&
+        (t <= 2 || rays.some(r => reactionCanContact(x, y, t, r)))) return true;
   }
   return false;
 }

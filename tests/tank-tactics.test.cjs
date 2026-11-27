@@ -35,8 +35,65 @@ test('shield before a visible rival can hit on the third tick of turn and go', (
   assert.equal(nextBodyDirection(out, 2), 1);
 });
 
-test('shield covers the third tick while a straight go waits for the current move', () => {
-  assert.deepEqual(types(agent()(queuedReaction(605))), ['skill', 'go']);
+test('a visible diagonal near miss does not trigger the extended shield window', () => {
+  // The original game died from a different, hidden shooter. The visible
+  // rival's hypothetical diagonal has no sampled contact in this window.
+  assert.deepEqual(types(agent()(queuedReaction(605))), ['go']);
+});
+
+const discreteReactionInputs = JSON.parse(fs.readFileSync(
+  path.join(__dirname, 'fixtures/discrete-reaction-contact.json'), 'utf8'));
+for (const tick of [185, 210]) {
+  test(`save the shield before an unreachable diagonal at original tick ${tick}`, () => {
+    const o = structuredClone(discreteReactionInputs.find(row => row.tick === tick).observation);
+    const out = agent()(o);
+    assert(!types(out).includes('skill'));
+    assert.equal(nextBodyDirection(out, o.me.hull), 0);
+  });
+}
+
+test('retain extended protection against a visible shot that can reach the pending move', () => {
+  const o = structuredClone(discreteReactionInputs.find(row => row.tick === 746).observation);
+  assert.deepEqual(types(agent()(o)), ['skill', 'fire', 'go']);
+});
+
+const reactionContact = new vm.Script(fs.readFileSync(file, 'utf8') + '\nreactionCanContact').runInNewContext({});
+const diagonalReaction = {x: 0, y: 0, dx: 1, dy: 1, fireAt: 2, lastLaunch: 6, reach: 5};
+
+test('diagonal half-step gaps remain gaps in every rotation', () => {
+  for (let rotation = 0; rotation < 4; rotation++) {
+    const rotate = (x, y) => {
+      for (let i = 0; i < rotation; i++) [x, y] = [-y, x];
+      return [x, y];
+    };
+    const [dx, dy] = rotate(1, 1), ray = {...diagonalReaction, dx, dy};
+    assert.equal(reactionContact(...rotate(1, 5 / 3), 3, ray), false);
+    assert.equal(reactionContact(...rotate(1, 4 / 3), 3, ray), true);
+    assert.equal(reactionContact(...rotate(1.5, 1.5), 3, ray), true);
+  }
+});
+
+test('a hypothetical turret turn must finish before launch', () => {
+  assert.equal(reactionContact(1, 1, 1, diagonalReaction), false);
+  assert.equal(reactionContact(1, 1, 2, diagonalReaction), true);
+});
+
+test('a completed muzzle window cannot create a later shot at the old position', () => {
+  const ray = {...diagonalReaction, fireAt: 1, lastLaunch: 1};
+  assert.equal(reactionContact(1, 1, 3, ray), false);
+  assert.equal(reactionContact(2.5, 2.5, 3, ray), true);
+});
+
+test('terrain clipping ends a hypothetical shot before contact', () => {
+  const ray = {...diagonalReaction, fireAt: 1, lastLaunch: 1};
+  assert.equal(reactionContact(2.5, 2.5, 3, {...ray, reach: 2}), false);
+  assert.equal(reactionContact(2.5, 2.5, 3, {...ray, reach: 2.5}), true);
+});
+
+test('exact half-tile separation is not contact but a third of a tile is', () => {
+  const ray = {...diagonalReaction, dy: 0, fireAt: 1, lastLaunch: 1};
+  assert.equal(reactionContact(1, 0.5, 1, ray), false);
+  assert.equal(reactionContact(1, 1 / 3, 1, ray), true);
 });
 
 test('save the shield when the next straight command permits an earlier observation', () => {
