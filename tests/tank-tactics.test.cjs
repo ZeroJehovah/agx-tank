@@ -95,6 +95,52 @@ test('fire after shield while the current move still locks the next body command
   assert.deepEqual(types(agent()(o)), ['skill', 'fire', 'go']);
 });
 
+test('fire after shield without postponing a body command when only one move tick remains', () => {
+  const o = snapshot({
+    me: { x: 12.1667, y: 8.5, cell: [12, 8], moving: true, hull: 1, turret: 4, hp: 2 },
+    rivals: [{ seat: 2, x: 12.5, y: 11.5, cell: [12, 11], moving: false, turret: 1 }],
+    shells: [[12.5, 9.5, 0, 2]], pickups: [['repair', 14.5, 8.5]],
+  });
+  assert.deepEqual(types(agent()(o)), ['skill', 'fire', 'go']);
+});
+
+function repairWithUnalignedShot(me = {}) {
+  return snapshot({
+    me: { x: 10.5, y: 9.8333, cell: [10, 10], moving: true, hull: 2, turret: 0, hp: 2, ...me },
+    rivals: [{ seat: 2, x: 12.5, y: 10.5, cell: [12, 10], moving: false, hull: 1, turret: 2, hp: 3 }],
+    pickups: [['repair', 11.5, 10.5]],
+  });
+}
+
+test('aim and fire during an unfinished move before turning toward a repair', () => {
+  const o = repairWithUnalignedShot(), out = agent()(o);
+  assert.deepEqual(types(out), ['aim', 'fire', 'turn', 'go']);
+  assert.equal(out.commands[0].dir, 2);
+  assert.equal(nextBodyDirection(out, o.me.hull), 1);
+});
+
+test('the next-tick shot can share the first body command after a one-tick remaining move', () => {
+  const o = repairWithUnalignedShot({ y: 10.1667 }), out = agent()(o);
+  assert.deepEqual(types(out), ['aim', 'fire', 'turn', 'go']);
+  assert.equal(out.commands[0].dir, 2);
+  assert.equal(nextBodyDirection(out, o.me.hull), 1);
+});
+
+test('a stationary body starts the repair route without waiting for a turret turn', () => {
+  const o = repairWithUnalignedShot({ y: 10.5, moving: false });
+  assert.deepEqual(types(agent()(o)), ['turn', 'go']);
+});
+
+test('do not queue a moving shot while the gun is cooling', () => {
+  const o = repairWithUnalignedShot({ fireCd: 1 });
+  assert.deepEqual(types(agent()(o)), ['turn', 'go']);
+});
+
+test('a ready aligned shot needs no extra turret turn before the body command', () => {
+  const o = repairWithUnalignedShot({ y: 10.1667, turret: 2 });
+  assert.deepEqual(types(agent()(o)), ['fire', 'turn', 'go']);
+});
+
 test('an incoming shell can justify fire without a visible tank when shield is cooling', () => {
   const o = snapshot({
     me: { hp: 1, skillCd: 30 }, shells: [[10.5, 7.5, 4, 2]],

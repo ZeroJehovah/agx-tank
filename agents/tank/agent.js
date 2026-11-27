@@ -2,7 +2,7 @@
  * 方法类别: 规则与状态机
  * 核心思路: 争夺星核和补给前，比较短距离移动中的炮弹、爆炸和受瞄准风险。
  * 数据与训练: 只使用比赛提供的观察；没有训练参数。
- * 本版改动: 最后一点血时比较修理包和星核的实际路径，避免为更远的星核放弃补血。
+ * 本版改动: 利用尚未结束的移动完成转炮射击，使炮组动作与原定车身指令并行。
 END */
 // Based on the official Controller example for AGX tank rsi-tank-3.1.
 // https://agx.cool/#/docs/tank
@@ -423,9 +423,14 @@ function onIdle(me, rivals, game) {
     if (intercept) me.fire();
     else if (!intent.escaping) {
       if (!shielding && attacks.aimed) me.fire();
+      else if (!shielding && attacks.best && committedMove(me).remaining > 0) {
+        // Aim now; the shot fits before or alongside the first body command.
+        // An unfinished move already prevents the body from starting now.
+        me.aim(attacks.best.dir); me.fire();
+      }
       // The body cannot start a new command this tick anyway. The ready gun
       // can fire right after shield without postponing the next body command.
-      else if (shielding && committedMove(me).remaining > 1 &&
+      else if (shielding && committedMove(me).remaining > 0 &&
           attackOptions(me, game, rivals, 1).aimed) me.fire();
     }
     me.face(dir); me.go(); return;
