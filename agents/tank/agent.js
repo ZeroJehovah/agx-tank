@@ -276,9 +276,13 @@ function reactionExposure(x, y, tick, rays) {
     const ux = x - r.x, uy = y - r.y;
     const along = (ux * r.dx + uy * r.dy) / r.norm;
     const cross = ux * r.dy - uy * r.dx;
-    if (along < 0.2 || along > r.reach + 0.1 || cross * cross > SHOT_CONTACT_RADIUS2 * r.norm) continue;
-    const flight = Math.max(1, Math.ceil(along - 0.35));
-    if (r.fireAt + flight - 1 > tick || r.lastLaunch + Math.ceil(along + 0.35) - 1 < tick) continue;
+    // The tank's edge can overlap the last clear shell position even when
+    // its center projects just beyond the ray. Check the finite segment.
+    const pastEnd = Math.max(0, along - r.reach);
+    if (along < 0.2 || cross * cross / r.norm + pastEnd * pastEnd * r.norm > SHOT_CONTACT_RADIUS2) continue;
+    const contactAlong = Math.min(along, r.reach);
+    const flight = Math.max(1, Math.ceil(contactAlong - 0.35));
+    if (r.fireAt + flight - 1 > tick || r.lastLaunch + Math.ceil(contactAlong + 0.35) - 1 < tick) continue;
     const distance = along * Math.sqrt(r.norm);
     best = Math.max(best, r.confidence * (distance <= 2.5 ? 1.25 : distance <= 4.5 ? 0.9 : 0.65));
   }

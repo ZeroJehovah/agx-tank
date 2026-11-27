@@ -261,6 +261,26 @@ test('do not treat a wall beside the shell corner as protection for the next mov
   assert.equal(nextBodyDirection(agent()(o), o.me.hull), null);
 });
 
+test('shield when our tank overlaps the end of a shot just before a wall', () => {
+  const o = snapshot({
+    me: { x: 15.5, y: 16.1667, cell: [15, 16], moving: true, hull: 2, turret: 2,
+      hp: 1, fireCd: 2 },
+    rivals: [{ seat: 3, x: 17.5, y: 14.5, cell: [17, 14], moving: false,
+      hull: 0, turret: 5, hp: 3 }],
+    blocks: [[14, 17, 's']], pickups: [['star', 15.5, 18.5]],
+  });
+  assert.equal(types(agent()(o))[0], 'skill');
+});
+
+test('the end of a reaction ray threatens only tanks within contact radius', () => {
+  const exposure = new vm.Script(fs.readFileSync(file, 'utf8') + '\nreactionExposure').runInNewContext({});
+  const rays = [{ x: 17.5, y: 14.5, dx: -1, dy: 1, norm: 2, reach: 2,
+    fireAt: 1, lastLaunch: 6, confidence: 1 }];
+  assert(exposure(15.5, 16.8333, 2, rays) > 0);
+  assert.equal(exposure(15.5, 17.3333, 2, rays), 0);
+  assert.equal(exposure(15.5, 16.8333, 1, rays), 0);
+});
+
 test('shield before a close rival turns to shoot the unfinished move at one HP', () => {
   const o = snapshot({
     me: { x: 12.5, y: 10.8333, cell: [12, 11], moving: true, hull: 2, turret: 6, hp: 1 },
