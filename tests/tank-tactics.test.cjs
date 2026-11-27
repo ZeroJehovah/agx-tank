@@ -24,6 +24,90 @@ function snapshot({ me = {}, rivals = [], shells = [], pickups = [], bombs = [],
 
 const types = out => Array.from(out.commands, c => c.type);
 
+function rememberedBounce({ expiry = false, mapChange = false, me = {} } = {}) {
+  const act = agent();
+  const o = snapshot({
+    me: { x: 14.5, y: 8.5, cell: [14, 8], hp: 1, ammo: 0, skillCd: 80, ...me },
+    shells: [[8.5, 10.5, 1, 1]],
+    pickups: [['star', 14.5, 8.5]],
+    // This single flank blocks sight but leaves the diagonal projectile path open.
+    blocks: [[17, 6, 's']],
+  });
+  o.tick = 1;
+  const terrain = o.map;
+  act(o);
+  o.first = false;
+  o.tick = expiry ? 18 : 15;
+  o.shells = [];
+  delete o.map;
+  if (mapChange) {
+    o.map = terrain.map((row, y) => y === 3 ? row.slice(0, 3) + 'b' + row.slice(4) : row);
+  }
+  return { act, o, terrain };
+}
+
+test('a remembered shell can return after two border ricochets while occluded', () => {
+  const { act, o } = rememberedBounce();
+  const out = act(o);
+  assert.equal(nextBodyDirection(out, o.me.hull), 0);
+  assert(!types(out).includes('skill'));
+  assert(!types(out).includes('fire'));
+});
+
+test('a missing projectile in clear view is removed from memory', () => {
+  const act = agent();
+  const o = snapshot({ me: { hp: 1, ammo: 0, skillCd: 80 },
+    shells: [[10.5, 6.5, 4, 1]], pickups: [['star', 10.5, 10.5]] });
+  act(o);
+  o.first = false;
+  o.tick += 2;
+  o.shells = [];
+  delete o.map;
+  assert.deepEqual(types(act(o)), ['wait']);
+});
+
+test('expired memory does not trigger avoidance', () => {
+  const { act, o } = rememberedBounce({ expiry: true });
+  assert.deepEqual(types(act(o)), ['wait']);
+});
+
+test('a terrain update invalidates uncertain historical paths', () => {
+  const { act, o } = rememberedBounce({ mapChange: true });
+  assert.deepEqual(types(act(o)), ['wait']);
+});
+
+test('existing shield protection suppresses remembered collision cost', () => {
+  const { act, o } = rememberedBounce({ me: { shieldHp: 2, effects: { shield: 20 } } });
+  assert.deepEqual(types(act(o)), ['wait']);
+});
+
+test('remembered threats alone never spend a ready shield', () => {
+  const { act, o } = rememberedBounce({ me: { skillCd: 0 } });
+  const out = act(o);
+  assert.equal(nextBodyDirection(out, o.me.hull), 0);
+  assert(!types(out).includes('skill'));
+});
+
+test('a new game tick resets the previous game memory', () => {
+  const { act, o, terrain } = rememberedBounce();
+  o.tick = 0;
+  o.first = true;
+  o.map = terrain;
+  assert.deepEqual(types(act(o)), ['wait']);
+});
+
+test('mixed brick and steel corner reflects a diagonal shell on both axes', () => {
+  const source = fs.readFileSync(file, 'utf8');
+  const step = new vm.Script(source + '\nadvanceMemoryShell').runInNewContext({});
+  const o = snapshot({ blocks: [[13, 9, 'b'], [12, 8, 's']] });
+  const game = { tile: (x, y) => o.map[y]?.[x] || 's' };
+  const shell = { x: 12.5, y: 9.5, dir: 1, bounces: 0 };
+  assert(step(game, shell));
+  assert(step(game, shell));
+  // Referee example: 0c22c6e2, tick 225, shell 65.
+  assert.deepEqual(shell, { x: 12.5, y: 9.5, dir: 5, bounces: 1 });
+});
+
 function nextBodyDirection(out, heading) {
   for (const c of out.commands) {
     if (c.type === 'go') return heading;

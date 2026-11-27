@@ -2,7 +2,7 @@
  * 方法类别: 规则与状态机
  * 核心思路: 争夺星核和补给前，比较短距离移动中的炮弹、爆炸和受瞄准风险。
  * 数据与训练: 只使用比赛提供的观察；没有训练参数。
- * 本版改动: 校正炮弹归属、格角遮挡、射线末端接触和半格擦过时的拦截判断。
+ * 本版改动: 用合法历史观测保留短期遮挡来弹，清理应可见却消失的预测，仅作为走位偏好。
 END */
 // Based on the official Controller example for AGX tank rsi-tank-3.1.
 // https://agx.cool/#/docs/tank
@@ -171,6 +171,90 @@ function shellRays(me, game) {
   return rays;
 }
 
+// A missing shell may have hit something unseen. Keep its path as a possible
+// hazard only; public replay IDs, projectile kind and prior bounce count are
+// not observations and must never enter this tracker.
+let shellMemoryTick = null, shellMemoryTerrain = null, shellMemoryTracks = [];
+const shellKey = s => [s.x, s.y, s.dir, s.owner].join(',');
+
+function advanceMemoryShell(game, s) {
+  let [dx, dy] = DIRS8[s.dir];
+  const x = s.x + dx / 2, y = s.y + dy / 2;
+  const px = Math.floor(s.x + dx * 1e-7), py = Math.floor(s.y + dy * 1e-7);
+  const nx = Math.floor(x + dx * 1e-7), ny = Math.floor(y + dy * 1e-7);
+  const sx = solid(game, nx, py), sy = solid(game, px, ny);
+  const corner = px !== nx && py !== ny && sx && sy;
+  if (solid(game, nx, ny) || corner) {
+    // At a blocked diagonal corner, either steel flank reflects both axes.
+    const steel = game.tile(nx, ny) === 's' ||
+      (corner && !solid(game, nx, ny) &&
+       (game.tile(nx, py) === 's' || game.tile(px, ny) === 's'));
+    if (!steel || !dx || !dy || s.bounces >= 2) return false;
+    if (sx && !sy) dx = -dx;
+    else if (sy && !sx) dy = -dy;
+    else { dx = -dx; dy = -dy; }
+    s.dir = DIRS8.findIndex(d => d[0] === dx && d[1] === dy);
+    s.bounces++;
+  }
+  s.x = x; s.y = y;
+  return true;
+}
+
+function memoryPositionVisible(me, game, s) {
+  if (s.owner === me.seat) return true;
+  // Visibility follows the occupied grid cell, including mid-move cell changes.
+  const ox = Math.floor(me.x) + 0.5, oy = Math.floor(me.y) + 0.5;
+  if (Math.hypot(s.x - ox, s.y - oy) > 7.5) return false;
+  const times = new Set([0, 1]);
+  for (const [a, b] of [[ox, s.x], [oy, s.y]]) {
+    if (a === b) continue;
+    for (let edge = Math.ceil(Math.min(a, b)); edge <= Math.floor(Math.max(a, b)); edge++) {
+      const t = (edge - a) / (b - a);
+      if (t >= 0 && t <= 1) times.add(t);
+    }
+  }
+  const ordered = [...times].sort((a, b) => a - b);
+  for (let i = 1; i < ordered.length; i++) times.add((ordered[i - 1] + ordered[i]) / 2);
+  for (const t of times) {
+    const x = ox + (s.x - ox) * t, y = oy + (s.y - oy) * t;
+    // Check both sides of touched grid lines, including a single corner wall.
+    for (const xx of [Math.floor(x - 1e-7), Math.floor(x + 1e-7)])
+      for (const yy of [Math.floor(y - 1e-7), Math.floor(y + 1e-7)])
+        if (solid(game, xx, yy)) return false;
+  }
+  return true;
+}
+
+function rememberShells(me, game) {
+  if (shellMemoryTick === null || game.tick <= shellMemoryTick || shellMemoryTerrain !== game.map) {
+    shellMemoryTracks = [];
+    shellMemoryTick = game.tick;
+  }
+  const visible = new Set(game.shells.map(shellKey)), hidden = [];
+  for (const previous of shellMemoryTracks) {
+    if (game.tick - previous.seen > 16) continue;
+    const s = {...previous};
+    let alive = true;
+    for (let i = 0; i < 2 * (game.tick - shellMemoryTick); i++) {
+      if (!advanceMemoryShell(game, s)) { alive = false; break; }
+    }
+    if (!alive || visible.has(shellKey(s)) || memoryPositionVisible(me, game, s)) continue;
+    hidden.push(s);
+  }
+  shellMemoryTracks = hidden.concat(game.shells.filter(s => s.owner !== me.seat)
+    .map(s => ({...s, bounces: 0, seen: game.tick}))).slice(-64);
+  shellMemoryTick = game.tick;
+  shellMemoryTerrain = game.map;
+  return hidden.map(s => {
+    const future = {...s}, points = [[s.x, s.y]];
+    for (let i = 1; i <= SAMPLES; i++) {
+      if (!advanceMemoryShell(game, future)) break;
+      points.push([future.x, future.y]);
+    }
+    return points;
+  });
+}
+
 function interceptShot(me, game, shells, dir) {
   if (!shells.length || me.ammo < 1 || me.fireCd !== 0) return null;
   const points = motion(me, dir);
@@ -304,7 +388,7 @@ function imminentReaction(me, game, rivals, dir) {
   return false;
 }
 
-function risk(me, dir, shells, rays, blasts, response = []) {
+function risk(me, dir, shells, rays, blasts, response = [], memories = []) {
   const points = motion(me, dir), hits = [];
   for (const s of shells) {
     for (let i = 0; i <= s.samples; i++) {
@@ -341,9 +425,21 @@ function risk(me, dir, shells, rays, blasts, response = []) {
     }
   }
   exposure /= LOOK_TICKS;
+  // A remembered collision is uncertain: use half a known hit's cost, never
+  // hpLoss, a lethal bonus, a shield trigger or an interception target.
+  let memoryRisk = 0;
+  for (const path of memories) {
+    for (let i = 1; i < path.length; i++) {
+      const t = i / 2;
+      if (t < guard || (t < shield && shieldHp > 0)) continue;
+      const [x, y] = points[i], [sx, sy] = path[i];
+      if ((x - sx) ** 2 + (y - sy) ** 2 <= 0.31) { memoryRisk = 2.5; break; }
+    }
+    if (memoryRisk) break;
+  }
   const healthWeight = me.hp <= 1 ? 2.4 : me.hp === 2 ? 1.45 : 0.85;
   return {
-    cost: hpLoss * 5 + shieldLoss * 0.25 + (hpLoss >= me.hp ? 5 : 0) + exposure * healthWeight + responseRisk,
+    cost: hpLoss * 5 + shieldLoss * 0.25 + (hpLoss >= me.hp ? 5 : 0) + exposure * healthWeight + responseRisk + memoryRisk,
     hpLoss, firstHit, exposure,
   };
 }
@@ -384,6 +480,7 @@ function strategicPlan(me, game, nearest, shots, occupied, blast) {
 }
 
 function onIdle(me, rivals, game) {
+  const memories = rememberShells(me, game);
   const occupied = new Set();
   let nearest = null;
   for (const r of rivals) {
@@ -396,10 +493,10 @@ function onIdle(me, rivals, game) {
   let dir = intent.dir;
   let shielding = false;
   let intercept = null;
-  if (rivals.length || game.shells.length || blasts.bombs.length) {
+  if (rivals.length || game.shells.length || blasts.bombs.length || memories.length) {
     const shells = shellRays(me, game), rays = aimRays(game, rivals);
     const response = me.hp === 1 && !me.shieldHp && me.skillCd > 0 ? reactionRays(game, rivals) : [];
-    let best = risk(me, dir, shells, rays, blasts, response);
+    let best = risk(me, dir, shells, rays, blasts, response, memories);
     let bestCost = best.cost;
     if (bestCost > 0.4) {
       for (const next of [null, 0, 1, 2, 3]) {
@@ -414,7 +511,7 @@ function onIdle(me, rivals, game) {
           }
           penalty += 0.12 * turns(me.hull, next);
         } else if (intent.escaping) penalty += 1.5;
-        const danger = risk(me, next, shells, rays, blasts, response);
+        const danger = risk(me, next, shells, rays, blasts, response, memories);
         if (danger.cost + penalty < bestCost) {
           dir = next; best = danger; bestCost = danger.cost + penalty;
         }
