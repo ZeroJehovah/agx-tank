@@ -119,6 +119,7 @@ def game_summary(trace):
         raise ValueError(f"Replay and trace disagree for {job_id}")
     final = next(t for t in frames[-1]["state"]["tanks"] if t["seat"] == seat)
     rejected = Counter()
+    pickups, skills = Counter(), Counter()
     shell_hits = hit_events_taken = 0
     shots, terminal = set(), {}
     eliminated_at = None
@@ -139,6 +140,10 @@ def game_summary(trace):
                     terminal[shell_id] = "clash"
         elif e["type"] == "rejected" and e.get("seat") == seat:
             rejected[f"{e['command']}:{e['reason']}"] += 1
+        elif e["type"] == "pickup" and e.get("seat") == seat:
+            pickups[e["kind"]] += 1
+        elif e["type"] == "skill" and e.get("seat") == seat:
+            skills[e["kind"]] += 1
         elif e["type"] == "eliminated" and e.get("seat") == seat:
             eliminated_at = row["frame"]
     return {
@@ -147,6 +152,7 @@ def game_summary(trace):
         **{k: final[k] for k in ("lives", "kills", "stars", "score")},
         "shots": len(shots), "shot_outcomes": dict(sorted(Counter(terminal.get(s, "unresolved") for s in shots).items())),
         "shell_hit_events_dealt": shell_hits, "hit_events_taken": hit_events_taken, "rejected": dict(rejected),
+        "pickups": dict(sorted(pickups.items())), "skills": dict(sorted(skills.items())),
     }
 
 
@@ -174,6 +180,8 @@ def main():
             "mean_stars": round(sum(g["stars"] for g in games) / n, 3),
             "mean_kills": round(sum(g["kills"] for g in games) / n, 3),
             "mean_lives": round(sum(g["lives"] for g in games) / n, 3),
+            "mean_repair_pickups": round(sum(g["pickups"].get("repair", 0) for g in games) / n, 3),
+            "mean_shield_uses": round(sum(g["skills"].get("shield", 0) for g in games) / n, 3),
             "mean_survival_ticks": round(sum(g["eliminated_at"] if g["eliminated_at"] is not None
                                              else g["steps"] for g in games) / n, 3),
             "shots": shots,
