@@ -24,6 +24,67 @@ function snapshot({ me = {}, rivals = [], shells = [], pickups = [], bombs = [],
 
 const types = out => Array.from(out.commands, c => c.type);
 
+const interceptFixtures = JSON.parse(fs.readFileSync(
+  path.join(__dirname, 'fixtures/committed-move-intercept.json'), 'utf8'));
+for (const fixture of interceptFixtures) {
+  test(`turn and fire before the committed movement is hit at ${fixture.job.slice(0, 8)}:${fixture.tick}`, () => {
+    const out = agent()(structuredClone(fixture.observation));
+    assert.deepEqual(JSON.parse(JSON.stringify(out.commands.slice(0, 2))),
+      [{type: 'aim', dir: fixture.direction}, {type: 'fire'}]);
+    assert.equal(types(out).filter(type => type === 'fire').length, 1);
+    assert.deepEqual(types(out).slice(2), ['turn', 'go']);
+  });
+}
+
+function committedThreat(me = {}, shells = [[10.5, 9.5, 4, 1]]) {
+  return snapshot({
+    me: {x: 10.5, y: 10.8333, cell: [10, 11], moving: true, hull: 2,
+      turret: 1, hp: 1, skillCd: 60, ...me},
+    shells, pickups: [['star', 10.5, 14.5]],
+  });
+}
+
+test('use the free turret tick to intercept before the committed step completes', () => {
+  const out = agent()(committedThreat());
+  assert.deepEqual(types(out), ['aim', 'fire', 'go']);
+  assert.equal(out.commands[0].dir, 0);
+});
+
+test('retain an aligned interception without adding an aim command', () => {
+  assert.deepEqual(types(agent()(committedThreat({turret: 0}))), ['fire', 'go']);
+});
+
+test('do not fire an interception with an empty or cooling gun', () => {
+  for (const me of [{ammo: 0}, {fireCd: 1}])
+    assert(!types(agent()(committedThreat(me))).includes('fire'));
+});
+
+test('do not delay a stationary body command to add a turret turn', () => {
+  assert.deepEqual(types(agent()(committedThreat({moving: false, y: 11.5}))), ['go']);
+});
+
+test('one remaining movement tick cannot fit the new turn and shot', () => {
+  assert.deepEqual(types(agent()(committedThreat({y: 11.1667}))), ['go']);
+});
+
+test('do not infer committed-motion damage after the current step has ended', () => {
+  assert.deepEqual(types(agent()(committedThreat({}, [[10.5, 8.5, 4, 1]]))), ['go']);
+});
+
+test('an owned shell cannot be canceled by another owned shell', () => {
+  assert(!types(agent()(committedThreat({}, [[10.5, 9.5, 4, 0]]))).includes('fire'));
+});
+
+test('spawn protection keeps the new interception from spending a shot', () => {
+  assert(!types(agent()(committedThreat({effects: {spawn_guard: 10}}))).includes('fire'));
+});
+
+test('a ready shield retains priority over the new interception', () => {
+  const out = agent()(committedThreat({skillCd: 0}));
+  assert.equal(out.commands[0].type, 'skill');
+  assert(!types(out).includes('fire'));
+});
+
 function nextBodyDirection(out, heading) {
   for (const c of out.commands) {
     if (c.type === 'go') return heading;

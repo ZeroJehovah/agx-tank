@@ -2,7 +2,7 @@
  * 方法类别: 规则与状态机
  * 核心思路: 争夺星核和补给前，比较短距离移动中的炮弹、爆炸和受瞄准风险。
  * 数据与训练: 只使用比赛提供的观察；没有训练参数。
- * 本版改动: 校正炮弹归属、格角遮挡、射线末端接触和半格擦过时的拦截判断。
+ * 本版改动: 已开始的移动结束前，允许转炮射击拦截确定会相交的可见来弹。
 END */
 // Based on the official Controller example for AGX tank rsi-tank-3.1.
 // https://agx.cool/#/docs/tank
@@ -171,6 +171,45 @@ function shellRays(me, game) {
   return rays;
 }
 
+// During the already committed move, tank positions after each tick are fixed.
+// A turn and shot can fit before the next body command, including a shot that
+// intercepts a visible shell before it reaches that committed path.
+function interceptCommittedMove(me, game, shells) {
+  const own = committedMove(me);
+  if (own.remaining < 2 || me.effects?.spawn_guard) return null;
+  const threats = [];
+  for (const s of shells) {
+    if (s.owner === me.seat) continue;
+    for (let i = 1; i <= Math.min(s.samples, own.remaining * 2); i++) {
+      // Tanks finish this tick's movement before either shell half-step.
+      const [x, y] = targetAt(me, own, Math.ceil(i / 2));
+      const dx = x - s.x - s.dx * i / 2, dy = y - s.y - s.dy * i / 2;
+      if (dx * dx + dy * dy < 0.25) {
+        threats.push({shell: s, impact: i});
+        break;
+      }
+    }
+  }
+  if (!threats.length) return null;
+  let best = null;
+  for (let dir = 0; dir < 8; dir++) {
+    const delay = Number(dir !== me.turret), [dx, dy] = DIRS8[dir];
+    const [x0, y0] = muzzleAt(me, own, delay);
+    const reach = 2 * clearRay(game, x0, y0, dx, dy, 2 * (own.remaining - delay));
+    for (let i = 1; i <= reach; i++) {
+      const elapsed = 2 * delay + i;
+      if (best && elapsed >= best.elapsed) break;
+      const x = x0 + dx * i / 2, y = y0 + dy * i / 2;
+      if (threats.some(({shell: s, impact}) => elapsed < impact &&
+          (x - s.x - s.dx * elapsed / 2) ** 2 + (y - s.y - s.dy * elapsed / 2) ** 2 < 0.25)) {
+        best = {dir, elapsed};
+        break;
+      }
+    }
+  }
+  return best;
+}
+
 function interceptShot(me, game, shells, dir) {
   if (!shells.length || me.ammo < 1 || me.fireCd !== 0) return null;
   const points = motion(me, dir);
@@ -186,7 +225,7 @@ function interceptShot(me, game, shells, dir) {
       break;
     }
   }
-  if (!threats.length) return null;
+  if (!threats.length) return interceptCommittedMove(me, game, shells);
   const own = committedMove(me);
   let best = null;
   // With a body command, only an already-aimed shot can fit the same tick.
@@ -208,7 +247,7 @@ function interceptShot(me, game, shells, dir) {
       }
     }
   }
-  return best;
+  return best || interceptCommittedMove(me, game, shells);
 }
 
 function aimRays(game, rivals) {
@@ -431,7 +470,10 @@ function onIdle(me, rivals, game) {
   }
   if (dir !== null) {
     // One ready turret command can run on the same tick as a body command.
-    if (intercept) me.fire();
+    if (intercept) {
+      if (me.turret !== intercept.dir) me.aim(intercept.dir);
+      me.fire();
+    }
     else if (!intent.escaping) {
       if (!shielding && attacks.aimed) me.fire();
       // The body cannot start a new command this tick anyway. The ready gun
