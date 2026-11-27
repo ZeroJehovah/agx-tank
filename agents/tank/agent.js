@@ -1,15 +1,16 @@
 /* METHOD
  * 方法类别: 规则与状态机
- * 核心思路: 基于 AGX 的官方 Controller 示例，避险后争夺星核和补给。
+ * 核心思路: 争夺星核和补给前，比较短距离移动中的炮弹、爆炸和受瞄准风险。
  * 数据与训练: 只使用比赛提供的观察；没有训练参数。
- * 本版改动: 低血先找附近维修包、空弹先找附近弹药，按可通行路线选择补给。
+ * 本版改动: 用物理位置、车身转向和剩余移动预测风险；已经走向补给时不掉头；开火严格等待冷却。
 END */
 // Based on the official Controller example for AGX tank rsi-tank-3.1.
 // https://agx.cool/#/docs/tank
 const LOADOUT = 'shield';
-// ---- shared helpers (plain JS; copy freely) ----
 const DIRS4 = [[0, -1], [1, 0], [0, 1], [-1, 0]];
 const DIRS8 = [[0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1]];
+const LOOK_TICKS = 6;
+const SAMPLES = LOOK_TICKS * 2;
 const key = (x, y) => x + ',' + y;
 function solid(game, x, y) { const t = game.tile(x, y); return t === 's' || t === 'b' || t === 'm'; }
 // Direction 0..7 of a clear straight shot from cell a to cell b, or -1.
@@ -24,147 +25,245 @@ function shotDir(game, a, b) {
   }
   return DIRS8.findIndex(d => d[0] === sx && d[1] === sy);
 }
-function rivalCells(rivals) { const s = new Set(); for (const r of rivals) s.add(key(r.cell[0], r.cell[1])); return s; }
-// Breadth-first search over passable tiles; returns the first hull direction and the full path.
-function route(game, start, isGoal, avoid, limit) {
-  const q = [[start[0], start[1], -1, 0, -1, -1]], seen = new Set([key(start[0], start[1])]);
-  for (let h = 0; h < q.length && h < (limit || 600); h++) {
+// Match the start too: an in-progress move may already be taking us to a goal.
+function route(game, start, isGoal, avoid, maxSteps = Infinity) {
+  const q = [[start[0], start[1], null, 0]], seen = new Set([key(...start)]);
+  for (let h = 0; h < q.length; h++) {
     const [x, y, first, d] = q[h];
-    if (d > 0 && isGoal(x, y)) {
-      const dirs = [];
-      for (let i = h; q[i][4] >= 0; i = q[i][4]) dirs.unshift(q[i][5]);
-      return {dir: first, dist: d, cell: [x, y], dirs};
-    }
+    if (isGoal(x, y)) return {dir: first};
+    if (d >= maxSteps) continue;
     for (let k = 0; k < 4; k++) {
       const nx = x + DIRS4[k][0], ny = y + DIRS4[k][1], id = key(nx, ny);
-      if (seen.has(id) || !game.passable(nx, ny) || (avoid && avoid.has(id))) continue;
-      seen.add(id); q.push([nx, ny, first < 0 ? k : first, d + 1, h, k]);
+      if (seen.has(id) || !game.passable(nx, ny) || avoid.has(id)) continue;
+      seen.add(id); q.push([nx, ny, first === null ? k : first, d + 1]);
     }
   }
   return null;
 }
-// Queue a whole path, tracking the hull heading between turns.
-function follow(me, dirs) {
-  let h = me.hull;
-  for (const d of dirs.slice(0, 5)) {
-    while (h !== d) { if ((d - h + 4) % 4 === 3) { me.turn('left'); h = (h + 3) % 4; } else { me.turn('right'); h = (h + 1) % 4; } }
-    me.go(1);
-  }
+function turns(from, to) {
+  const n = Math.abs(from - to);
+  return Math.min(n, 4 - n);
 }
-function drive(me, dir, n) { me.face(dir); me.go(n || 1); }
 function dist(a, b) { return Math.hypot(a[0] - b[0], a[1] - b[1]); }
-// An enemy shell whose path crosses my cell within the next four tiles.
-function incoming(me, game) {
-  for (const s of game.shells) {
-    if (s.owner === me.seat) continue;
-    const d = DIRS8[s.dir];
-    for (let k = 0; k <= 8; k++) {
-      const x = s.x + d[0] * k * 0.5, y = s.y + d[1] * k * 0.5;
-      if (Math.abs(x - (me.cell[0] + 0.5)) < 0.6 && Math.abs(y - (me.cell[1] + 0.5)) < 0.6) return s;
-    }
-  }
-  return null;
-}
-function dodge(me, game, avoid) {
-  const s = incoming(me, game);
-  if (!s) return false;
-  const d = DIRS8[s.dir];
-  for (const k of [0, 1, 2, 3]) {
-    if (DIRS4[k][0] * d[0] + DIRS4[k][1] * d[1] !== 0) continue;
-    const nx = me.cell[0] + DIRS4[k][0], ny = me.cell[1] + DIRS4[k][1];
-    if (game.passable(nx, ny) && !avoid.has(key(nx, ny))) { drive(me, k); return true; }
-  }
-  return false;
-}
-function shootIfLined(me, game, rivals) {
-  if (me.ammo < 1 || me.fireCd > 1) return false;
+
+function attackOption(me, game, rivals) {
+  if (me.ammo < 1 || me.fireCd !== 0) return null;
   let best = null;
   for (const r of rivals) {
+    const range = dist(me.cell, r.cell);
+    if (range > 7) continue;
     const d = shotDir(game, me.cell, r.cell);
-    if (d >= 0 && (!best || dist(me.cell, r.cell) < best.range)) best = {dir: d, range: dist(me.cell, r.cell), r};
+    if (d >= 0 && (!best || range < best.range)) best = {dir: d, range};
   }
-  if (!best) return false;
-  if (me.turret !== best.dir) me.aim(best.dir);
-  me.fire();
   return best;
 }
-function nearest(me, list) {
-  let best = null;
-  for (const o of list) { const c = o.cell || [Math.floor(o.x), Math.floor(o.y)]; const d = dist(me.cell, c); if (!best || d < best.d) best = {o, c, d}; }
-  return best;
-}
-// Cells covered by a live bomb's cross blast (conservative: ignores walls).
-function blastCells(game) {
-  const s = new Set();
+
+function blastZones(game) {
+  const union = new Set(), bombs = [];
   for (const b of game.bombs) {
     const bx = Math.floor(b.x), by = Math.floor(b.y);
-    s.add(key(bx, by));
-    for (const d of DIRS4) for (let k = 1; k <= 2; k++) s.add(key(bx + d[0] * k, by + d[1] * k));
+    const cells = new Set([key(bx, by)]);
+    for (const [dx, dy] of DIRS4) for (let k = 1; k <= 2; k++) {
+      const x = bx + dx * k, y = by + dy * k;
+      if (solid(game, x, y)) break;
+      cells.add(key(x, y));
+    }
+    for (const c of cells) union.add(c);
+    bombs.push({cells, fuse: b.fuse});
   }
-  return s;
+  return {union, bombs};
 }
-function escapeBombs(me, game, avoid) {
-  const danger = blastCells(game);
-  if (!danger.has(key(me.cell[0], me.cell[1]))) return false;
-  const r = route(game, me.cell, (x, y) => !danger.has(key(x, y)), avoid, 200);
-  if (r) { follow(me, r.dirs); return true; }
-  return false;
-}
-// Drop a bomb only with a planned escape out of its cross (and any other live blast), queued at once.
-function bombAndRun(me, game, avoid) {
-  if (me.bombActive || me.bombCd > 0) return false;
-  const danger = blastCells(game);
-  danger.add(key(me.cell[0], me.cell[1]));
-  for (const d of DIRS4) for (let k = 1; k <= 2; k++) danger.add(key(me.cell[0] + d[0] * k, me.cell[1] + d[1] * k));
-  const r = route(game, me.cell, (x, y) => !danger.has(key(x, y)), avoid, 200);
-  if (!r || r.dist > 3) return false;
-  me.bomb();
-  follow(me, r.dirs);
-  return true;
-}
-function goFor(me, game, avoid, isGoal, limit) {
-  const r = route(game, me.cell, isGoal, avoid, limit);
-  if (!r) return false;
-  drive(me, r.dir);
-  return true;
-}
-function pickup(game, kind) { return game.pickups.filter(p => p.kind === kind); }
-function cellOf(o) { return [Math.floor(o.x), Math.floor(o.y)]; }
-// ---- end helpers ----
 
-function goForPickup(me, game, avoid, kind, maxSteps = Infinity) {
-  const goals = new Set(pickup(game, kind).map(p => key(...cellOf(p))));
-  if (!goals.size) return false;
-  const r = route(game, me.cell, (x, y) => goals.has(key(x, y)), avoid);
-  if (!r || r.dist > maxSteps) return false;
-  drive(me, r.dir);
-  return true;
+// Half-tick samples preserve the existing move before the next turn/go can start.
+function motion(me, dir) {
+  const cx = me.cell[0] + 0.5, cy = me.cell[1] + 0.5;
+  const left = me.moving ? Math.round(3 * Math.hypot(cx - me.x, cy - me.y)) : 0;
+  const start = left + (dir === null ? 0 : turns(me.hull, dir));
+  const [dx, dy] = dir === null ? [0, 0] : DIRS4[dir];
+  const points = [];
+  for (let i = 0; i <= SAMPLES; i++) {
+    const tick = i / 2;
+    if (tick < left) {
+      points.push([me.x + (cx - me.x) * tick / left, me.y + (cy - me.y) * tick / left]);
+    } else {
+      const f = Math.min(1, Math.max(0, (tick - start) / 3));
+      points.push([cx + dx * f, cy + dy * f]);
+    }
+  }
+  return points;
+}
+
+// The straight segment ends at an obstacle; later ricochets can be reevaluated when visible.
+function clearRay(game, x, y, dx, dy, samples) {
+  for (let i = 1; i <= samples; i++) {
+    const px = Math.floor(x + dx * (i - 1) / 2), py = Math.floor(y + dy * (i - 1) / 2);
+    const nx = Math.floor(x + dx * i / 2), ny = Math.floor(y + dy * i / 2);
+    if (solid(game, nx, ny) || (px !== nx && py !== ny && solid(game, nx, py) && solid(game, px, ny))) return (i - 1) / 2;
+  }
+  return samples / 2;
+}
+
+function shellRays(me, game) {
+  const rays = [];
+  for (const s of game.shells) {
+    if (s.owner === me.seat) continue;
+    const [dx, dy] = DIRS8[s.dir];
+    rays.push({x: s.x, y: s.y, dx, dy, samples: clearRay(game, s.x, s.y, dx, dy, SAMPLES) * 2});
+  }
+  return rays;
+}
+
+function aimRays(game, rivals) {
+  const rays = [];
+  for (const r of rivals) {
+    const [dx, dy] = DIRS8[r.turret];
+    const origins = r.moving ? [[r.x, r.y, 0], [r.cell[0] + 0.5, r.cell[1] + 0.5, 2]] : [[r.x, r.y, 0]];
+    for (const [x, y, delay] of origins) {
+      const reach = clearRay(game, x, y, dx, dy, 14);
+      if (reach > 0) rays.push({x, y, dx, dy, delay, reach, norm: dx * dx + dy * dy});
+    }
+  }
+  return rays;
+}
+
+function aimExposure(x, y, t, rays) {
+  let aim = 0;
+  for (const r of rays) {
+    if (t < r.delay) continue;
+    const ux = x - r.x, uy = y - r.y;
+    const along = (ux * r.dx + uy * r.dy) / r.norm;
+    const cross = ux * r.dy - uy * r.dx;
+    if (along < 0.2 || along > r.reach + 0.15 || cross * cross > 0.31 * r.norm) continue;
+    const distance = along * Math.sqrt(r.norm);
+    aim = Math.max(aim, distance <= 2.5 ? 1.6 : distance <= 4.5 ? 1.1 : 0.65);
+  }
+  return aim;
+}
+
+function risk(me, dir, shells, rays, blasts) {
+  const points = motion(me, dir), hits = [];
+  for (const s of shells) {
+    for (let i = 0; i <= s.samples; i++) {
+      const [x, y] = points[i];
+      const dx = x - (s.x + s.dx * i / 2), dy = y - (s.y + s.dy * i / 2);
+      if (dx * dx + dy * dy <= 0.31) { hits.push([i / 2, 1]); break; }
+    }
+  }
+  for (const b of blasts.bombs) {
+    if (b.fuse < 1 || b.fuse > LOOK_TICKS) continue;
+    // The fuse is observed before the current tick's update.
+    const t = b.fuse - 1;
+    const [x, y] = points[t * 2];
+    if (b.cells.has(key(Math.floor(x), Math.floor(y)))) hits.push([t, 2]);
+  }
+  const fx = me.effects || {}, guard = fx.spawn_guard || 0, shield = fx.shield || 0;
+  let hpLoss = 0, shieldHp = me.shieldHp || 0, shieldLoss = 0, firstHit = Infinity;
+  hits.sort((a, b) => a[0] - b[0]);
+  for (const [t, power] of hits) {
+    if (t < guard) continue;
+    const absorbed = t < shield ? Math.min(shieldHp, power) : 0;
+    shieldHp -= absorbed; shieldLoss += absorbed;
+    hpLoss += power - absorbed;
+    if (power > absorbed) firstHit = Math.min(firstHit, t);
+  }
+  let exposure = 0;
+  for (let t = 1; t <= LOOK_TICKS; t++) {
+    if (t < guard) continue;
+    const [x, y] = points[t * 2];
+    exposure += aimExposure(x, y, t, rays) * (t < shield && shieldHp > 0 ? 0.5 : 1);
+  }
+  exposure /= LOOK_TICKS;
+  const healthWeight = me.hp <= 1 ? 2.4 : me.hp === 2 ? 1.45 : 0.85;
+  return {
+    cost: hpLoss * 5 + shieldLoss * 0.25 + (hpLoss >= me.hp ? 5 : 0) + exposure * healthWeight,
+    hpLoss, firstHit, exposure,
+  };
+}
+
+function pickupRoute(me, game, avoid, kind, maxSteps) {
+  const goals = new Set();
+  for (const p of game.pickups) if (p.kind === kind) goals.add(key(Math.floor(p.x), Math.floor(p.y)));
+  return goals.size ? route(game, me.cell, (x, y) => goals.has(key(x, y)), avoid, maxSteps) : null;
+}
+
+function strategicPlan(me, game, nearest, shots, occupied, blast) {
+  if (blast.has(key(...me.cell))) {
+    const escape = route(game, me.cell, (x, y) => !blast.has(key(x, y)), occupied);
+    if (escape) return {dir: escape.dir, escaping: true};
+  }
+  const avoid = new Set([...occupied, ...blast]);
+  let path;
+  if (me.hp <= 2 && (path = pickupRoute(me, game, avoid, 'repair', 4))) return path;
+  if (shots) return {dir: null, shoot: true};
+  if (me.ammo === 0 && (path = pickupRoute(me, game, avoid, 'ammo', 4))) return path;
+  if ((path = pickupRoute(me, game, avoid, 'star'))) return path;
+  if (me.hp <= 2 && (path = pickupRoute(me, game, avoid, 'repair'))) return path;
+  if (me.ammo <= 2 && (path = pickupRoute(me, game, avoid, 'ammo'))) return path;
+  const center = game.center.map(Math.floor);
+  if (nearest && nearest.range <= 6) {
+    // A clear firing tile remains useful while the gun reloads.
+    if (shotDir(game, me.cell, nearest.r.cell) >= 0) return {dir: null};
+    path = route(game, me.cell, (x, y) => dist([x, y], center) <= 4 && shotDir(game, [x, y], nearest.r.cell) >= 0, avoid);
+    if (path) return path;
+  }
+  return route(game, me.cell, (x, y) => dist([x, y], center) <= 2.5, avoid) || {dir: null};
 }
 
 function onIdle(me, rivals, game) {
-  const avoid = rivalCells(rivals);
-  const threat = incoming(me, game);
-  const shielded = !!(me.effects && me.effects.shield);
-  const canShield = !shielded && me.skillCd === 0;
-  if (threat && canShield) me.useSkill();
-  if (escapeBombs(me, game, avoid)) return;
-  for (const c of blastCells(game)) avoid.add(c);
-  if (!shielded && dodge(me, game, avoid)) return;
-  if (me.hp <= 2 && goForPickup(me, game, avoid, 'repair', 4)) return;
-  if (shootIfLined(me, game, rivals.filter(r => dist(me.cell, r.cell) <= 7))) return;
-  if (!threat && rivals.length && me.hp <= 2 && canShield) me.useSkill();
-  if (me.ammo === 0 && goForPickup(me, game, avoid, 'ammo', 4)) return;
-  if (goForPickup(me, game, avoid, 'star')) return;
-  if (me.hp <= 2 && goForPickup(me, game, avoid, 'repair')) return;
-  if (me.ammo <= 2 && goForPickup(me, game, avoid, 'ammo')) return;
-  const t = nearest(me, rivals);
-  if (t && t.d <= 6 && goFor(me, game, avoid, (x, y) => shotDir(game, [x, y], t.c) >= 0 && dist([x, y], game.center.map(Math.floor)) <= 4, 300)) return;
-  const c = [Math.floor(game.center[0]), Math.floor(game.center[1])];
-  if (dist(me.cell, c) > 2.5) { if (goFor(me, game, avoid, (x, y) => dist([x, y], c) <= 2.5)) return; }
-  const guard = t ? shotDir(game, me.cell, t.c) : -1;
-  const look = t ? game.dirTo(me.cell[0], me.cell[1], t.c[0], t.c[1]) : (me.turret + 2) % 8;
-  if (me.turret !== (guard >= 0 ? guard : look)) { me.aim(guard >= 0 ? guard : look); return; }
-  me.wait(2);
+  const occupied = new Set();
+  let nearest = null;
+  for (const r of rivals) {
+    occupied.add(key(...r.cell));
+    const range = Math.hypot(r.x - me.x, r.y - me.y);
+    if (!nearest || range < nearest.range) nearest = {r, range};
+  }
+  const shot = attackOption(me, game, rivals), blasts = blastZones(game);
+  const intent = strategicPlan(me, game, nearest, shot, occupied, blasts.union);
+  let dir = intent.dir;
+  let shielding = false;
+  if (rivals.length || game.shells.length || blasts.bombs.length) {
+    const shells = shellRays(me, game), rays = aimRays(game, rivals);
+    let best = risk(me, dir, shells, rays, blasts);
+    let bestCost = best.cost;
+    if (bestCost > 0.4) {
+      for (const next of [null, 0, 1, 2, 3]) {
+        if (next === intent.dir) continue;
+        let penalty = 0.5;
+        if (next !== null) {
+          const [dx, dy] = DIRS4[next], x = me.cell[0] + dx, y = me.cell[1] + dy;
+          if (!game.passable(x, y) || occupied.has(key(x, y))) continue;
+          if (blasts.union.has(key(x, y))) {
+            if (!intent.escaping) continue;
+            penalty += 1;
+          }
+          penalty += 0.12 * turns(me.hull, next);
+        } else if (intent.escaping) penalty += 1.5;
+        const danger = risk(me, next, shells, rays, blasts);
+        if (danger.cost + penalty < bestCost) {
+          dir = next; best = danger; bestCost = danger.cost + penalty;
+        }
+      }
+    }
+    if (me.skillCd === 0 && !me.shieldHp &&
+        ((best.hpLoss > 0 && best.firstHit <= 4) ||
+         (me.hp <= 2 && nearest && nearest.range <= 3 && best.exposure > 0.85))) {
+      me.useSkill();
+      shielding = true;
+    }
+  }
+  if (dir !== null) {
+    // One ready turret command can run on the same tick as a body command.
+    if (!shielding && shot && shot.dir === me.turret && !intent.escaping) me.fire();
+    me.face(dir); me.go(); return;
+  }
+  if (shot && (intent.shoot || (intent.dir !== null && !intent.escaping))) {
+    if (me.turret !== shot.dir) me.aim(shot.dir);
+    me.fire();
+    return;
+  }
+  const look = nearest ? game.dirTo(me.x, me.y, nearest.r.x, nearest.r.y) : me.turret;
+  if (look !== null && me.turret !== look) me.aim(look);
+  else me.wait();
 }
 
 // ==== Official tank driving kit (copy at the start or end of a strategy) ====
