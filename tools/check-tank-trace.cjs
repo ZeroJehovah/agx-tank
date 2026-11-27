@@ -52,10 +52,10 @@ function launchCell(me, delay) {
 function contact(frames, tiles, tick, seat, x, y, dir) {
   const [dx, dy] = headings[dir];
   const solid = (i, j) => !tiles[j]?.[i] || 'sbm'.includes(tiles[j][i]);
-  let px = Math.floor(x), py = Math.floor(y);
+  let px = Math.floor(x + dx * 1e-7), py = Math.floor(y + dy * 1e-7);
   for (let i = 1, end = dx && dy ? 10 : 14; i <= end; i++) {
     const sx = x + dx * i / 2, sy = y + dy * i / 2;
-    const nx = Math.floor(sx), ny = Math.floor(sy);
+    const nx = Math.floor(sx + dx * 1e-7), ny = Math.floor(sy + dy * 1e-7);
     if (solid(nx, ny) || (nx !== px && ny !== py && solid(nx, py) && solid(px, ny))) break;
     px = nx; py = ny;
     const at = tick + Math.floor((i - 1) / 2), state = frames.get(at);
