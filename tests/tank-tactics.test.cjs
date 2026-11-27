@@ -113,6 +113,59 @@ test('finish moving onto a visible star before making another course change', ()
   assert(!types(out).some(t => t === 'turn' || t === 'go'));
 });
 
+test('fire the best aligned shot while moving toward a star two steps away', () => {
+  const o = snapshot({
+    me: { hull: 1 }, pickups: [['star', 12.5, 10.5]],
+    rivals: [{ seat: 2, x: 10.5, y: 6.5, cell: [10, 6], moving: false, hull: 1, turret: 2, hp: 3 }],
+  });
+  const out = agent()(o);
+  assert.deepEqual(types(out), ['fire', 'go']);
+  assert.equal(nextBodyDirection(out, o.me.hull), 1);
+});
+
+test('finish aiming before pursuing a nearby star when the best shot needs a turret turn', () => {
+  const o = snapshot({
+    me: { hull: 1, turret: 2 }, pickups: [['star', 12.5, 10.5]],
+    rivals: [{ seat: 2, x: 10.5, y: 6.5, cell: [10, 6], moving: false, hull: 1, turret: 2, hp: 3 }],
+  });
+  assert.deepEqual(types(agent()(o)), ['aim', 'fire']);
+});
+
+test('a distant star does not interrupt an aligned shot', () => {
+  const o = snapshot({
+    me: { hull: 1 }, pickups: [['star', 13.5, 10.5]],
+    rivals: [{ seat: 2, x: 10.5, y: 6.5, cell: [10, 6], moving: false, hull: 1, turret: 2, hp: 3 }],
+  });
+  assert.deepEqual(types(agent()(o)), ['fire']);
+});
+
+test('take the nearby repair before a star while firing an aligned shot', () => {
+  const o = snapshot({
+    me: { hull: 1, hp: 2 }, pickups: [['star', 12.5, 10.5], ['repair', 9.5, 10.5]],
+    rivals: [{ seat: 2, x: 10.5, y: 6.5, cell: [10, 6], moving: false, hull: 1, turret: 2, hp: 3 }],
+  });
+  const out = agent()(o);
+  assert.equal(nextBodyDirection(out, o.me.hull), 3);
+  assert(types(out).includes('fire'));
+});
+
+test('do not follow a nearby star into an incoming shell while firing', () => {
+  const o = snapshot({
+    me: { hull: 1, hp: 1, skillCd: 30 }, pickups: [['star', 11.5, 10.5]],
+    shells: [[11.5, 8.5, 4, 3]],
+    rivals: [{ seat: 2, x: 10.5, y: 6.5, cell: [10, 6], moving: false, hull: 1, turret: 2, hp: 3 }],
+  });
+  assert.notEqual(nextBodyDirection(agent()(o), o.me.hull), 1);
+});
+
+test('fire while finishing the move that already reaches the star', () => {
+  const o = snapshot({
+    me: { x: 10.1667, cell: [10, 10], moving: true, hull: 1 }, pickups: [['star', 10.5, 10.5]],
+    rivals: [{ seat: 2, x: 10.5, y: 6.5, cell: [10, 6], moving: false, hull: 1, turret: 2, hp: 3 }],
+  });
+  assert.deepEqual(types(agent()(o)), ['fire']);
+});
+
 test('with one HP, continue toward the nearer repair when a distant star appears', () => {
   const act = agent();
   const o = snapshot({ me: { hp: 1 }, pickups: [['repair', 16.5, 10.5]] });

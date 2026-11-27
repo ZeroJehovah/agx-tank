@@ -2,7 +2,7 @@
  * 方法类别: 规则与状态机
  * 核心思路: 争夺星核和补给前，比较短距离移动中的炮弹、爆炸和受瞄准风险。
  * 数据与训练: 只使用比赛提供的观察；没有训练参数。
- * 本版改动: 最后一点血时比较修理包和星核的实际路径，避免为更远的星核放弃补血。
+ * 本版改动: 最佳射击方向已瞄准时，同步接近两格内的星核，仍先处理补血和炮火风险。
 END */
 // Based on the official Controller example for AGX tank rsi-tank-3.1.
 // https://agx.cool/#/docs/tank
@@ -351,7 +351,13 @@ function strategicPlan(me, game, nearest, shots, occupied, blast) {
   const avoid = new Set([...occupied, ...blast]);
   let path;
   if (me.hp <= 2 && (path = pickupRoute(me, game, avoid, 'repair', 4))) return path;
-  if (shots) return {dir: null, shoot: true};
+  if (shots) {
+    // The ready turret can fire in the same tick as the next body command.
+    // A nearby star need not wait for that already-aligned shot to finish.
+    const star = shots.dir === me.turret && pickupRoute(me, game, avoid, 'star', 2);
+    if (star && star.dir !== null) return star;
+    return {dir: null, shoot: true};
+  }
   if (me.ammo === 0 && (path = pickupRoute(me, game, avoid, 'ammo', 4))) return path;
   if ((path = pickupRoute(me, game, avoid, 'star'))) {
     if (me.hp === 1) {
