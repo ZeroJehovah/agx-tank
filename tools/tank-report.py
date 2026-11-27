@@ -165,11 +165,20 @@ def main():
     totals = {}
     for sha, games in groups.items():
         n = len(games)
+        shots = sum(g["shots"] for g in games)
+        hits = sum(g["shot_outcomes"].get("hit", 0) for g in games)
         totals[sha] = {
             "matches": n,
             "mean_rank": round(sum(g["rank"] for g in games) / n, 3),
             "mean_score": round(sum(g["score"] for g in games) / n, 3),
             "mean_stars": round(sum(g["stars"] for g in games) / n, 3),
+            "mean_kills": round(sum(g["kills"] for g in games) / n, 3),
+            "mean_lives": round(sum(g["lives"] for g in games) / n, 3),
+            "mean_survival_ticks": round(sum(g["eliminated_at"] if g["eliminated_at"] is not None
+                                             else g["steps"] for g in games) / n, 3),
+            "shots": shots,
+            "shell_hits": hits,
+            "shell_hit_rate": round(hits / shots, 4) if shots else None,
             "eliminations": sum(g["eliminated_at"] is not None for g in games),
             "faults": sum(g["faults"] for g in games),
             "fire_cooldown_rejections": sum(g["rejected"].get("fire:fire_cooldown", 0) for g in games),
