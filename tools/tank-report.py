@@ -1,0 +1,210 @@
+#!/usr/bin/env python3
+"""Summarize AGX tank matches by the source hash frozen for our seat."""
+
+import argparse
+from collections import Counter, defaultdict
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
+import hashlib
+import json
+import os
+from pathlib import Path
+import stat
+import sys
+import tempfile
+import time
+from urllib.error import HTTPError, URLError
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+from uuid import UUID
+
+
+BASE = "https://agx.cool/api/v1"
+COMPETITION = "4e549814-238e-529f-a048-6dc71fadd109"
+RULES = "rsi-tank-3.1"
+DATA = Path(__file__).resolve().parents[2] / "data"
+KEY = Path.home() / ".config/agx-tank/api-key"
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def retry_after(header, fallback):
+    if not header:
+        return fallback
+    if header.isdecimal():
+        return max(1, int(header))
+    try:
+        return max(1, (parsedate_to_datetime(header) - datetime.now(timezone.utc)).total_seconds())
+    except (TypeError, ValueError):
+        return fallback
+
+
+def fetch(client, endpoint, token=None, pending=False, media="application/json"):
+    headers = {"Accept": media}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    for attempt in range(4):
+        try:
+            res = client.open(Request(BASE + endpoint, headers=headers), timeout=18)
+        except HTTPError as err:
+            res = err
+        if res.status == 200:
+            return res
+        code = res.status
+        delay = retry_after(res.headers.get("Retry-After"), 2 ** attempt)
+        res.close()
+        transient = code in (429, 502, 503, 504) or (pending and code == 202)
+        if not transient or delay > 30 or attempt == 3:
+            raise RuntimeError(f"AGX HTTP {code} for {endpoint}" + (f"; retry after {delay:.0f}s" if transient else ""))
+        time.sleep(delay)
+
+
+def download(client, endpoint, destination, token=None):
+    if destination.is_file():
+        return
+    destination.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    trace = token is not None
+    with fetch(client, endpoint, token, pending=trace, media="application/x-ndjson" if trace else "application/json") as res:
+        handle, name = tempfile.mkstemp(dir=destination.parent, prefix=f".{destination.name}.")
+        try:
+            with os.fdopen(handle, "wb") as out:
+                size = 0
+                while chunk := res.read(1024 * 1024):
+                    size += len(chunk)
+                    if size > 160 * 1024 * 1024:
+                        raise ValueError("AGX artifact exceeds the local size limit")
+                    out.write(chunk)
+            if size == 0:
+                raise ValueError("Empty AGX artifact")
+            os.replace(name, destination)
+        finally:
+            Path(name).unlink(missing_ok=True)
+
+
+def synchronize(limit):
+    if stat.S_IMODE(KEY.stat().st_mode) != 0o600:
+        raise ValueError("Expected AGX API key file permissions of 600")
+    token = KEY.read_text(encoding="ascii").strip()
+    if not token:
+        raise ValueError("Empty AGX API key")
+    client = build_opener(NoRedirect)
+    query = f"/jobs?mine=true&competition_id={COMPETITION}&status=succeeded&limit={limit}"
+    with fetch(client, query, token) as res:
+        jobs = json.load(res)["items"]
+    for job in jobs:
+        if job["competition_id"] != COMPETITION or job["game_id"] != "tank" or not job["rated"] or job["status"] != "succeeded":
+            continue
+        job_id = str(UUID(job["id"]))
+        if job.get("replay_availability") == "archived":
+            continue
+        seats = [p["seat"] for p in job["participants"] if p.get("is_mine")]
+        for seat in seats:
+            if not isinstance(seat, int) or not 0 <= seat < 4:
+                raise ValueError(f"Unexpected seat in job {job_id}")
+            download(client, f"/jobs/{job_id}/training.jsonl?seat={seat}", DATA / "traces" / f"{job_id}-seat-{seat}.jsonl", token)
+        if seats:
+            download(client, f"/jobs/{job_id}/replay.json", DATA / "replays" / f"{job_id}.json")
+
+
+def read_trace(path):
+    digest = hashlib.sha256()
+    count = bytes_read = 0
+    seats = set()
+    outcome = complete = None
+    with path.open("rb") as stream:
+        meta = json.loads(stream.readline())
+        for raw in stream:
+            row = json.loads(raw)
+            if complete is not None:
+                raise ValueError(f"Unexpected row after completion in {path.name}")
+            if "observation" in row:
+                digest.update(raw)
+                count += 1
+                bytes_read += len(raw)
+                seats.add(row["seat"])
+            elif row.get("type") == "outcome":
+                outcome = row
+            elif row.get("type") == "export_complete":
+                complete = row
+            else:
+                raise ValueError(f"Unknown training record in {path.name}")
+    if (meta.get("schema") != "agent-tournament.training-export.v2" or meta.get("game_id") != "tank"
+            or meta.get("rules_version") != RULES or meta.get("observation_semantics") != "recorded_policy_input"
+            or len(meta["participants"]) != 1 or seats != {meta["participants"][0]["seat"]}):
+        raise ValueError(f"Unexpected metadata for {path.name}")
+    if (outcome is None or complete is None or not complete.get("complete") or complete["rows"] != count
+            or complete["sha256"] != digest.hexdigest() or complete["raw_bytes"] != bytes_read):
+        raise ValueError(f"Incomplete or mismatched training trace: {path.name}")
+    return meta, outcome, count
+
+
+def game_summary(trace):
+    meta, result, calls = read_trace(trace)
+    version = meta["participants"][0]
+    seat, job_id = version["seat"], str(UUID(meta["job_id"]))
+    path = DATA / "replays" / f"{job_id}.json"
+    with path.open(encoding="utf-8") as stream:
+        replay = json.load(stream)
+    descriptor = replay["descriptor"]
+    frames = replay["streams"]["public_frames"]
+    if (not replay.get("complete") or descriptor["job_id"] != job_id or descriptor["rules_version"] != RULES
+            or not frames[-1]["final"] or frames[-1]["source_tick"] != result["steps"]
+            or any(descriptor["result"][k] != result[k] for k in ("ranks", "faults", "steps"))):
+        raise ValueError(f"Replay and trace disagree for {job_id}")
+    final = next(t for t in frames[-1]["state"]["tanks"] if t["seat"] == seat)
+    rejected = Counter()
+    shots = shell_hits = hit_events_taken = 0
+    eliminated_at = None
+    for row in replay["streams"]["public_events"]:
+        e = row["event"]
+        if e["type"] == "shot" and e.get("seat") == seat:
+            shots += 1
+        elif e["type"] == "hit":
+            shell_hits += e.get("shooter") == seat and e.get("source") == "shell"
+            hit_events_taken += e.get("target") == seat
+        elif e["type"] == "rejected" and e.get("seat") == seat:
+            rejected[f"{e['command']}:{e['reason']}"] += 1
+        elif e["type"] == "eliminated" and e.get("seat") == seat:
+            eliminated_at = row["frame"]
+    return {
+        "job": job_id, "seat": seat, "source_sha256": version["source_hash"], "rank": result["ranks"][seat] + 1,
+        "calls": calls, "faults": result["faults"][seat], "steps": result["steps"], "eliminated_at": eliminated_at,
+        **{k: final[k] for k in ("lives", "kills", "stars", "score")},
+        "shots": shots, "shell_hit_events_dealt": shell_hits, "hit_events_taken": hit_events_taken, "rejected": dict(rejected),
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--sync", type=int, default=0, metavar="N", help="fetch up to N recent ranked matches (1–24)")
+    args = parser.parse_args()
+    if not 0 <= args.sync <= 24:
+        parser.error("--sync must be 0–24")
+    if args.sync:
+        synchronize(args.sync)
+    matches = [game_summary(p) for p in sorted((DATA / "traces").glob("*.jsonl"))]
+    groups = defaultdict(list)
+    for game in matches:
+        groups[game["source_sha256"]].append(game)
+    totals = {}
+    for sha, games in groups.items():
+        n = len(games)
+        totals[sha] = {
+            "matches": n,
+            "mean_rank": round(sum(g["rank"] for g in games) / n, 3),
+            "mean_score": round(sum(g["score"] for g in games) / n, 3),
+            "mean_stars": round(sum(g["stars"] for g in games) / n, 3),
+            "eliminations": sum(g["eliminated_at"] is not None for g in games),
+            "faults": sum(g["faults"] for g in games),
+            "fire_cooldown_rejections": sum(g["rejected"].get("fire:fire_cooldown", 0) for g in games),
+        }
+    print(json.dumps({"matches": matches, "by_source": totals}, ensure_ascii=False, indent=2))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (ValueError, KeyError, RuntimeError, OSError, URLError) as err:
+        sys.exit(str(err))
