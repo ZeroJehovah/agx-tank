@@ -352,9 +352,10 @@ function strategicPlan(me, game, nearest, shots, occupied, blast) {
   let path;
   if (me.hp <= 2 && (path = pickupRoute(me, game, avoid, 'repair', 4))) return path;
   if (shots) {
-    // The ready turret can fire in the same tick as the next body command.
-    // A nearby star need not wait for that already-aligned shot to finish.
-    const star = shots.dir === me.turret && pickupRoute(me, game, avoid, 'star', 2);
+    // Only queue the body when it can start before the next callback (2 ticks).
+    // Otherwise preserve that observation instead of committing the move early.
+    const star = shots.dir === me.turret && committedMove(me).remaining < 2 &&
+      pickupRoute(me, game, avoid, 'star', 2);
     if (star && star.dir !== null) return star;
     return {dir: null, shoot: true};
   }

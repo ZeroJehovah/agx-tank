@@ -123,6 +123,22 @@ test('fire the best aligned shot while moving toward a star two steps away', () 
   assert.equal(nextBodyDirection(out, o.me.hull), 1);
 });
 
+test('keep the next callback when movement blocks the body for two more ticks', () => {
+  const o = snapshot({
+    me: { x: 9.8333, moving: true, hull: 1 }, pickups: [['star', 12.5, 10.5]],
+    rivals: [{ seat: 2, x: 9.5, y: 6.5, cell: [9, 6], moving: false, hull: 1, turret: 2, hp: 3 }],
+  });
+  assert.deepEqual(types(agent()(o)), ['fire']);
+});
+
+test('queue the star move when the body becomes available before the next callback', () => {
+  const o = snapshot({
+    me: { x: 10.1667, moving: true, hull: 1 }, pickups: [['star', 12.5, 10.5]],
+    rivals: [{ seat: 2, x: 10.5, y: 6.5, cell: [10, 6], moving: false, hull: 1, turret: 2, hp: 3 }],
+  });
+  assert.deepEqual(types(agent()(o)), ['fire', 'go']);
+});
+
 test('finish aiming before pursuing a nearby star when the best shot needs a turret turn', () => {
   const o = snapshot({
     me: { hull: 1, turret: 2 }, pickups: [['star', 12.5, 10.5]],
