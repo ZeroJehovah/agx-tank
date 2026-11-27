@@ -41,6 +41,68 @@ test('fire requires a ready gun even when already lined up', () => {
   assert(types(act(o)).includes('fire'));
 });
 
+test('do not fire from the destination cell before movement completes', () => {
+  const o = snapshot({
+    me: { x: 10.5, y: 9.8333, cell: [10, 10], hull: 2, turret: 2, moving: true },
+    rivals: [{ seat: 2, x: 11.5, y: 10.5, cell: [11, 10], moving: false, turret: 2 }],
+  });
+  assert(!types(agent()(o)).includes('fire'));
+});
+
+test('the shot uses the destination once the move finishes on the firing tick', () => {
+  const o = snapshot({
+    me: { x: 10.5, y: 10.1667, cell: [10, 10], hull: 2, turret: 2, moving: true },
+    rivals: [{ seat: 2, x: 11.5, y: 10.5, cell: [11, 10], moving: false, turret: 2 }],
+  });
+  assert.deepEqual(types(agent()(o)), ['fire']);
+});
+
+test('a turret turn delays the launch until a later cell is available', () => {
+  const o = snapshot({
+    me: { x: 10.5, y: 9.8333, cell: [10, 10], hull: 2, turret: 0, moving: true },
+    rivals: [{ seat: 2, x: 11.5, y: 10.5, cell: [11, 10], moving: false, turret: 2 }],
+  });
+  const out = agent()(o);
+  assert.deepEqual(types(out), ['aim', 'fire']);
+  assert.equal(out.commands[0].dir, 2);
+});
+
+test('an already aimed shot can hit before entering a new row', () => {
+  const o = snapshot({
+    me: { x: 10.5, y: 9.8333, cell: [10, 10], hull: 2, turret: 2, moving: true },
+    rivals: [{ seat: 2, x: 11.5, y: 9.5, cell: [11, 9], moving: false, turret: 2 }],
+  });
+  assert.deepEqual(types(agent()(o)), ['fire']);
+});
+
+test('a moving rival can leave its reported cell before the projectile arrives', () => {
+  const o = snapshot({
+    me: { turret: 2 },
+    rivals: [{ seat: 2, x: 11.5, y: 10.1667, cell: [11, 10], moving: true, hull: 0, turret: 2 }],
+  });
+  const out = agent()(o);
+  assert.deepEqual(types(out), ['aim', 'fire']);
+  assert.equal(out.commands[0].dir, 1);
+});
+
+test('fire after shield while the current move still locks the next body command', () => {
+  const o = snapshot({
+    me: { x: 11.8333, y: 8.5, cell: [12, 8], moving: true, hull: 1, turret: 4, hp: 2 },
+    rivals: [{ seat: 2, x: 12.5, y: 11.5, cell: [12, 11], moving: false, turret: 1 }],
+    shells: [[12.5, 9.5, 0, 2]],
+    pickups: [['star', 14.5, 8.5]],
+  });
+  assert.deepEqual(types(agent()(o)), ['skill', 'fire', 'go']);
+});
+
+test('an incoming shell can justify fire without a visible tank when shield is cooling', () => {
+  const o = snapshot({
+    me: { hp: 1, skillCd: 30 }, shells: [[10.5, 7.5, 4, 2]],
+    blocks: [[9, 10, 's'], [11, 10, 's'], [10, 11, 's']],
+  });
+  assert.deepEqual(types(agent()(o)), ['fire']);
+});
+
 test('finish moving onto a visible star before making another course change', () => {
   const o = snapshot({
     me: { x: 10.5, y: 8.1667, cell: [10, 7], moving: true, hull: 0 },

@@ -2,7 +2,7 @@
  * 方法类别: 规则与状态机
  * 核心思路: 争夺星核和补给前，比较短距离移动中的炮弹、爆炸和受瞄准风险。
  * 数据与训练: 只使用比赛提供的观察；没有训练参数。
- * 本版改动: 用物理位置、车身转向和剩余移动预测风险；已经走向补给时不掉头；开火严格等待冷却。
+ * 本版改动: 按开火时的炮口格和目标实际位移判定射击，保留可验证的来弹拦截。
 END */
 // Based on the official Controller example for AGX tank rsi-tank-3.1.
 // https://agx.cool/#/docs/tank
@@ -11,6 +11,7 @@ const DIRS4 = [[0, -1], [1, 0], [0, 1], [-1, 0]];
 const DIRS8 = [[0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1]];
 const LOOK_TICKS = 6;
 const SAMPLES = LOOK_TICKS * 2;
+const SHOT_CONTACT_RADIUS2 = 0.26;
 const key = (x, y) => x + ',' + y;
 function solid(game, x, y) { const t = game.tile(x, y); return t === 's' || t === 'b' || t === 'm'; }
 // Direction 0..7 of a clear straight shot from cell a to cell b, or -1.
@@ -46,16 +47,69 @@ function turns(from, to) {
 }
 function dist(a, b) { return Math.hypot(a[0] - b[0], a[1] - b[1]); }
 
-function attackOption(me, game, rivals) {
-  if (me.ammo < 1 || me.fireCd !== 0) return null;
-  let best = null;
-  for (const r of rivals) {
-    const range = dist(me.cell, r.cell);
-    if (range > 7) continue;
-    const d = shotDir(game, me.cell, r.cell);
-    if (d >= 0 && (!best || range < best.range)) best = {dir: d, range};
+function committedMove(tank, rival = false) {
+  let cx = tank.cell[0] + 0.5, cy = tank.cell[1] + 0.5;
+  if (rival && tank.moving) {
+    // A rival's reported cell can change halfway through a step. Use the next
+    // cell center along its actual heading, not the cell it is occupying now.
+    const [dx, dy] = DIRS4[tank.hull];
+    if (dx) cx = (dx > 0 ? Math.ceil(tank.x - 0.5) : Math.floor(tank.x - 0.5)) + 0.5;
+    if (dy) cy = (dy > 0 ? Math.ceil(tank.y - 0.5) : Math.floor(tank.y - 0.5)) + 0.5;
   }
-  return best;
+  const remaining = tank.moving ? Math.max(1, Math.round(
+    (tank.effects?.boost ? 2 : 3) * Math.hypot(cx - tank.x, cy - tank.y))) : 0;
+  return {cx, cy, remaining};
+}
+
+function targetAt(tank, move, tick) {
+  if (!move.remaining) return [tank.x, tank.y];
+  const f = Math.min(tick / move.remaining, 1);
+  return [tank.x + (move.cx - tank.x) * f, tank.y + (move.cy - tank.y) * f];
+}
+
+// Fire uses the last completed cell, even when the tank is between two centers.
+function muzzleAt(me, move, delay) {
+  if (move.remaining <= delay + 1) return [move.cx, move.cy];
+  const [dx, dy] = DIRS4[me.hull];
+  return [move.cx - dx, move.cy - dy];
+}
+
+function attackOptions(me, game, rivals, prefix = 0) {
+  let best = null, aimed = null;
+  if (me.ammo < 1 || me.fireCd !== 0 || !rivals.length) return {best, aimed};
+  const own = committedMove(me);
+  const targets = rivals.filter(r => Math.hypot(r.x - me.x, r.y - me.y) <= 7.5).map(r => {
+    const move = committedMove(r, true);
+    return {
+      pos: Array.from({length: 10}, (_, t) => targetAt(r, move, t)),
+      guard: r.effects?.spawn_guard || 0,
+      finisher: r.hp === 1 && !r.effects?.shield ? 0.7 : 0,
+    };
+  });
+  if (!targets.length) return {best, aimed};
+  for (let dir = 0; dir < DIRS8.length; dir++) {
+    const [dx, dy] = DIRS8[dir], delay = prefix + Number(dir !== me.turret);
+    const [x0, y0] = muzzleAt(me, own, delay);
+    // Diagonal shells cover sqrt(2) tiles per tick; keep the same distance limit.
+    const reach = 2 * clearRay(game, x0, y0, dx, dy, dx !== 0 && dy !== 0 ? 10 : 14);
+    for (let i = 1; i <= reach; i++) {
+      const t = delay + Math.ceil(i / 2);
+      const x = x0 + dx * i / 2, y = y0 + dy * i / 2;
+      let score = -Infinity;
+      for (const target of targets) {
+        const [rx, ry] = target.pos[t];
+        const error = (x - rx) ** 2 + (y - ry) ** 2;
+        if (error > SHOT_CONTACT_RADIUS2 || t <= target.guard) continue;
+        score = Math.max(score, target.finisher - 0.46 * t - 1.1 * error);
+      }
+      if (score === -Infinity) continue;
+      const shot = {dir, score};
+      if (!best || score > best.score) best = shot;
+      if (dir === me.turret) aimed = shot;
+      break; // Only the first contact on this ray is reachable.
+    }
+  }
+  return {best, aimed};
 }
 
 function blastZones(game) {
@@ -111,6 +165,43 @@ function shellRays(me, game) {
     rays.push({x: s.x, y: s.y, dx, dy, samples: clearRay(game, s.x, s.y, dx, dy, SAMPLES) * 2});
   }
   return rays;
+}
+
+function interceptShot(me, game, shells, dir) {
+  if (!shells.length || me.ammo < 1 || me.fireCd !== 0) return null;
+  const points = motion(me, dir);
+  const guard = me.effects?.spawn_guard || 0;
+  const threats = [];
+  for (const s of shells) {
+    for (let i = 0; i <= s.samples; i++) {
+      const [x, y] = points[i];
+      const ux = x - s.x - s.dx * i / 2, uy = y - s.y - s.dy * i / 2;
+      if (ux * ux + uy * uy > 0.31) continue;
+      if (i / 2 >= guard && i > 1) threats.push({shell: s, impact: i});
+      break;
+    }
+  }
+  if (!threats.length) return null;
+  const own = committedMove(me);
+  let best = null;
+  // With a body command, only an already-aimed shot can fit the same tick.
+  const headings = dir === null ? [0, 1, 2, 3, 4, 5, 6, 7] : [me.turret];
+  for (const shotDir of headings) {
+    const delay = Number(shotDir !== me.turret), [dx, dy] = DIRS8[shotDir];
+    const [x0, y0] = muzzleAt(me, own, delay);
+    const reach = 2 * clearRay(game, x0, y0, dx, dy, SAMPLES - 2 * delay);
+    for (let i = 1; i <= reach; i++) {
+      const elapsed = 2 * delay + i;
+      if (best && elapsed >= best.elapsed) break;
+      const x = x0 + dx * i / 2, y = y0 + dy * i / 2;
+      if (threats.some(({shell: s, impact}) => elapsed < impact &&
+          (x - s.x - s.dx * elapsed / 2) ** 2 + (y - s.y - s.dy * elapsed / 2) ** 2 <= 0.25)) {
+        best = {dir: shotDir, elapsed};
+        break;
+      }
+    }
+  }
+  return best;
 }
 
 function aimRays(game, rivals) {
@@ -217,10 +308,11 @@ function onIdle(me, rivals, game) {
     const range = Math.hypot(r.x - me.x, r.y - me.y);
     if (!nearest || range < nearest.range) nearest = {r, range};
   }
-  const shot = attackOption(me, game, rivals), blasts = blastZones(game);
-  const intent = strategicPlan(me, game, nearest, shot, occupied, blasts.union);
+  const attacks = attackOptions(me, game, rivals), blasts = blastZones(game);
+  const intent = strategicPlan(me, game, nearest, attacks.best, occupied, blasts.union);
   let dir = intent.dir;
   let shielding = false;
+  let intercept = null;
   if (rivals.length || game.shells.length || blasts.bombs.length) {
     const shells = shellRays(me, game), rays = aimRays(game, rivals);
     let best = risk(me, dir, shells, rays, blasts);
@@ -250,16 +342,27 @@ function onIdle(me, rivals, game) {
       me.useSkill();
       shielding = true;
     }
+    if (!shielding && best.hpLoss > 0) intercept = interceptShot(me, game, shells, dir);
   }
   if (dir !== null) {
     // One ready turret command can run on the same tick as a body command.
-    if (!shielding && shot && shot.dir === me.turret && !intent.escaping) me.fire();
+    if (intercept) me.fire();
+    else if (!intent.escaping) {
+      if (!shielding && attacks.aimed) me.fire();
+      // The body cannot start a new command this tick anyway. The ready gun
+      // can fire right after shield without postponing the next body command.
+      else if (shielding && committedMove(me).remaining > 1 &&
+          attackOptions(me, game, rivals, 1).aimed) me.fire();
+    }
     me.face(dir); me.go(); return;
   }
-  if (shot && (intent.shoot || (intent.dir !== null && !intent.escaping))) {
-    if (me.turret !== shot.dir) me.aim(shot.dir);
-    me.fire();
-    return;
+  if (intercept || intent.shoot || (!intent.escaping && (intent.dir !== null || shielding))) {
+    const shot = intercept || (shielding ? attackOptions(me, game, rivals, 1).best : attacks.best);
+    if (shot) {
+      if (me.turret !== shot.dir) me.aim(shot.dir);
+      me.fire();
+      return;
+    }
   }
   const look = nearest ? game.dirTo(me.x, me.y, nearest.r.x, nearest.r.y) : me.turret;
   if (look !== null && me.turret !== look) me.aim(look);

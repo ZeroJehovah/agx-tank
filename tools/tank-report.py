@@ -155,15 +155,24 @@ def game_summary(trace):
         raise ValueError(f"Replay and trace disagree for {job_id}")
     final = next(t for t in frames[-1]["state"]["tanks"] if t["seat"] == seat)
     rejected = Counter()
-    shots = shell_hits = hit_events_taken = 0
+    shell_hits = hit_events_taken = 0
+    shots, terminal = set(), {}
     eliminated_at = None
     for row in replay["streams"]["public_events"]:
         e = row["event"]
         if e["type"] == "shot" and e.get("seat") == seat:
-            shots += 1
+            shots.add(e["shell_id"])
         elif e["type"] == "hit":
             shell_hits += e.get("shooter") == seat and e.get("source") == "shell"
             hit_events_taken += e.get("target") == seat
+            if e.get("source") == "shell" and e.get("id") in shots:
+                terminal[e["id"]] = "hit"
+        elif e["type"] == "blocked" and e["shell_id"] in shots:
+            terminal[e["shell_id"]] = "blocked"
+        elif e["type"] == "clash":
+            for shell_id in e["shell_ids"]:
+                if shell_id in shots:
+                    terminal[shell_id] = "clash"
         elif e["type"] == "rejected" and e.get("seat") == seat:
             rejected[f"{e['command']}:{e['reason']}"] += 1
         elif e["type"] == "eliminated" and e.get("seat") == seat:
@@ -172,7 +181,8 @@ def game_summary(trace):
         "job": job_id, "seat": seat, "source_sha256": version["source_hash"], "rank": result["ranks"][seat] + 1,
         "calls": calls, "faults": result["faults"][seat], "steps": result["steps"], "eliminated_at": eliminated_at,
         **{k: final[k] for k in ("lives", "kills", "stars", "score")},
-        "shots": shots, "shell_hit_events_dealt": shell_hits, "hit_events_taken": hit_events_taken, "rejected": dict(rejected),
+        "shots": len(shots), "shot_outcomes": dict(sorted(Counter(terminal.get(s, "unresolved") for s in shots).items())),
+        "shell_hit_events_dealt": shell_hits, "hit_events_taken": hit_events_taken, "rejected": dict(rejected),
     }
 
 
