@@ -2,7 +2,7 @@
  * 方法类别: 规则与状态机
  * 核心思路: 争夺星核和补给前，比较短距离移动中的炮弹、爆炸和受瞄准风险。
  * 数据与训练: 只使用比赛提供的观察；没有训练参数。
- * 本版改动: 最后一点血时比较修理包和星核的实际路径，避免为更远的星核放弃补血。
+ * 本版改动: 击杀最后对手仍会落后时，在血量和时间允许的情况下先争取星核。
 END */
 // Based on the official Controller example for AGX tank rsi-tank-3.1.
 // https://agx.cool/#/docs/tank
@@ -343,7 +343,27 @@ function pickupRoute(me, game, avoid, kind, maxSteps) {
   return goals.size ? route(game, me.cell, (x, y) => goals.has(key(x, y)), avoid, maxSteps) : null;
 }
 
-function strategicPlan(me, game, nearest, shots, occupied, blast) {
+function finishTargetToSpare(me, game, rivals) {
+  if (me.hp < 2 || !Number.isFinite(me.score)) return null;
+  // Count lives, including opponents waiting to respawn. Their alive flag is
+  // false temporarily and must not be mistaken for a completed elimination.
+  const others = game.scoreboard.filter(s => s.seat !== me.seat);
+  const remaining = others.filter(s => s.lives > 0);
+  if (others.length !== 3 || remaining.length !== 1 || remaining[0].lives !== 1) return null;
+  const last = remaining[0], target = rivals.find(r => r.seat === last.seat);
+  if (!target || target.hp !== 1 || target.effects?.shield) return null;
+  const rivalScoreAfterKill = Math.max(...others.map(s => s.score - (s.seat === last.seat ? 2 : 0)));
+  const deficit = rivalScoreAfterKill - (me.score + 3);
+  // Equal score is enough: we still have a life, all opponents have none.
+  if (deficit <= 0) return null;
+  const starsNeeded = Math.ceil(deficit / 2);
+  // Allow the required 50-tick spawn intervals plus one interval for travel.
+  // This is a time budget, not a prediction that the stars will be collected.
+  if (1200 - game.tick <= 50 * (starsNeeded + 1)) return null;
+  return last.seat;
+}
+
+function strategicPlan(me, game, nearest, shots, occupied, blast, preferStars = false) {
   if (blast.has(key(...me.cell))) {
     const escape = route(game, me.cell, (x, y) => !blast.has(key(x, y)), occupied);
     if (escape) return {dir: escape.dir, escaping: true};
@@ -363,6 +383,7 @@ function strategicPlan(me, game, nearest, shots, occupied, blast) {
   if (me.hp <= 2 && (path = pickupRoute(me, game, avoid, 'repair'))) return path;
   if (me.ammo <= 2 && (path = pickupRoute(me, game, avoid, 'ammo'))) return path;
   const center = game.center.map(Math.floor);
+  if (preferStars) return route(game, me.cell, (x, y) => dist([x, y], center) <= 2.5, avoid) || {dir: null};
   if (nearest && nearest.range <= 6) {
     // A clear firing tile remains useful while the gun reloads.
     if (shotDir(game, me.cell, nearest.r.cell) >= 0) return {dir: null};
@@ -380,8 +401,10 @@ function onIdle(me, rivals, game) {
     const range = Math.hypot(r.x - me.x, r.y - me.y);
     if (!nearest || range < nearest.range) nearest = {r, range};
   }
-  const attacks = attackOptions(me, game, rivals), blasts = blastZones(game);
-  const intent = strategicPlan(me, game, nearest, attacks.best, occupied, blasts.union);
+  const spare = finishTargetToSpare(me, game, rivals);
+  const shotTargets = spare === null ? rivals : rivals.filter(r => r.seat !== spare);
+  const attacks = attackOptions(me, game, shotTargets), blasts = blastZones(game);
+  const intent = strategicPlan(me, game, nearest, attacks.best, occupied, blasts.union, spare !== null);
   let dir = intent.dir;
   let shielding = false;
   let intercept = null;
@@ -426,12 +449,12 @@ function onIdle(me, rivals, game) {
       // The body cannot start a new command this tick anyway. The ready gun
       // can fire right after shield without postponing the next body command.
       else if (shielding && committedMove(me).remaining > 1 &&
-          attackOptions(me, game, rivals, 1).aimed) me.fire();
+          attackOptions(me, game, shotTargets, 1).aimed) me.fire();
     }
     me.face(dir); me.go(); return;
   }
   if (intercept || intent.shoot || (!intent.escaping && (intent.dir !== null || shielding))) {
-    const shot = intercept || (shielding ? attackOptions(me, game, rivals, 1).best : attacks.best);
+    const shot = intercept || (shielding ? attackOptions(me, game, shotTargets, 1).best : attacks.best);
     if (shot) {
       if (me.turret !== shot.dir) me.aim(shot.dir);
       me.fire();

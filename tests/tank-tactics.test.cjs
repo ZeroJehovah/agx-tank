@@ -24,6 +24,17 @@ function snapshot({ me = {}, rivals = [], shells = [], pickups = [], bombs = [],
 
 const types = out => Array.from(out.commands, c => c.type);
 
+function finishSnapshot({ me = {}, rival = {}, tick = 70, pickups = [['star', 12.5, 10.5]], shells = [], blocks = [] } = {}) {
+  const o = snapshot({
+    me: { hp: 3, score: 14, lives: 2, ...me },
+    rivals: [{ seat: 2, x: 10.5, y: 7.5, cell: [10, 7], moving: false, hull: 1, turret: 2, hp: 1, ...rival }],
+    pickups, shells, blocks,
+  });
+  o.tick = tick;
+  o.board = [[0, o.me.score, o.me.lives, 1], [1, 13, 0, 0], [2, 24, 1, 1], [3, 6, 0, 0]];
+  return o;
+}
+
 function nextBodyDirection(out, heading) {
   for (const c of out.commands) {
     if (c.type === 'go') return heading;
@@ -31,6 +42,78 @@ function nextBodyDirection(out, heading) {
   }
   return null;
 }
+
+test('collect a star before a last-opponent kill that would still end behind', () => {
+  const o = finishSnapshot(), out = agent()(o);
+  assert(!types(out).includes('fire'));
+  assert.equal(nextBodyDirection(out, o.me.hull), 1);
+});
+
+test('take a finishing shot when equal score would win on remaining lives', () => {
+  assert(types(agent()(finishSnapshot({ me: { score: 19 } }))).includes('fire'));
+});
+
+test('include an already eliminated leader when evaluating the finishing score', () => {
+  const o = finishSnapshot({ me: { score: 19 } });
+  o.board[1] = [1, 30, 0, 0];
+  assert(!types(agent()(o)).includes('fire'));
+});
+
+test('retain normal shooting when the scoreboard is absent', () => {
+  const o = finishSnapshot();
+  o.board = [];
+  assert(types(agent()(o)).includes('fire'));
+});
+
+test('a shielded target can still be attacked before it is exposed to a finishing hit', () => {
+  assert(types(agent()(finishSnapshot({ rival: { effects: { shield: 12 } } }))).includes('fire'));
+});
+
+test('retain the finishing shot when only one HP remains', () => {
+  assert(types(agent()(finishSnapshot({ me: { hp: 1 } }))).includes('fire'));
+});
+
+test('retain the finishing shot when too little time remains for the needed stars', () => {
+  assert(types(agent()(finishSnapshot({ tick: 1100 }))).includes('fire'));
+});
+
+test('a respawning opponent means this kill will not end the match', () => {
+  const o = finishSnapshot();
+  o.board[1] = [1, 13, 1, 0];
+  assert(types(agent()(o)).includes('fire'));
+});
+
+test('continue damaging a last opponent who has more than one HP', () => {
+  assert(types(agent()(finishSnapshot({ rival: { hp: 2 } }))).includes('fire'));
+});
+
+test('approach the star-spawn area while postponing a losing finish', () => {
+  const o = finishSnapshot({
+    me: { x: 3.5, cell: [3, 10], hull: 1 },
+    rival: { x: 3.5, y: 6.5, cell: [3, 6] }, pickups: [],
+  });
+  const out = agent()(o);
+  assert(!types(out).includes('fire'));
+  assert.equal(nextBodyDirection(out, o.me.hull), 1);
+});
+
+test('intercept an incoming shell even while postponing a losing finish', () => {
+  const o = finishSnapshot({
+    me: { hp: 2, skillCd: 30 }, shells: [[10.5, 8.5, 4, 2]], pickups: [],
+    blocks: [[9, 10, 's'], [11, 10, 's'], [10, 11, 's']],
+  });
+  assert(types(agent()(o)).includes('fire'));
+});
+
+test('a shield does not reenable the postponed finishing shot', () => {
+  const o = finishSnapshot({
+    me: { hp: 2 }, shells: [[10.5, 9.5, 4, 2]], pickups: [],
+    blocks: [[9, 10, 's'], [11, 10, 's'], [10, 11, 's']],
+  });
+  const out = agent()(o);
+  assert(types(out).includes('skill'));
+  assert(!types(out).includes('fire'));
+});
 
 test('fire requires a ready gun even when already lined up', () => {
   const rivals = [{ seat: 2, x: 10.5, y: 7.5, cell: [10, 7], moving: false, turret: 2 }];
