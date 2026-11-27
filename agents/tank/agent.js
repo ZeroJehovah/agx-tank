@@ -2,7 +2,7 @@
  * 方法类别: 规则与状态机
  * 核心思路: 争夺星核和补给前，比较短距离移动中的炮弹、爆炸和受瞄准风险。
  * 数据与训练: 只使用比赛提供的观察；没有训练参数。
- * 本版改动: 最后一点血时比较修理包和星核的实际路径，避免为更远的星核放弃补血。
+ * 本版改动: 当前移动仍需两拍时先执行炮组动作，在车身可用前重新观察再安排转向和前进。
 END */
 // Based on the official Controller example for AGX tank rsi-tank-3.1.
 // https://agx.cool/#/docs/tank
@@ -518,5 +518,15 @@ const TankKit = (() => {
   }
   return {step, dirTo, tile};
 })();
-function act(o) { return TankKit.step(o, typeof onIdle === 'function' ? onIdle : null); }
+function act(o) {
+  const out = TankKit.step(o, typeof onIdle === 'function' ? onIdle : null);
+  // With two ordinary movement ticks remaining, no queued body command can
+  // start before the next allowed callback. Leave the queue empty after its
+  // gun prefix so that callback can reconsider the route with a fresh view.
+  if (o.me.moving && !o.me.effects?.boost && committedMove(o.me).remaining === 2) {
+    const body = out.commands.findIndex(c => c.type === 'go' || c.type === 'turn' || c.type === 'wait');
+    if (body >= 0) out.commands = out.commands.slice(0, body);
+  }
+  return out;
+}
 // ==== End of official tank driving kit ====

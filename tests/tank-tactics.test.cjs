@@ -85,14 +85,49 @@ test('a moving rival can leave its reported cell before the projectile arrives',
   assert.equal(out.commands[0].dir, 1);
 });
 
-test('fire after shield while the current move still locks the next body command', () => {
+test('fire after shield now and refresh before the locked body command', () => {
   const o = snapshot({
     me: { x: 11.8333, y: 8.5, cell: [12, 8], moving: true, hull: 1, turret: 4, hp: 2 },
     rivals: [{ seat: 2, x: 12.5, y: 11.5, cell: [12, 11], moving: false, turret: 1 }],
     shells: [[12.5, 9.5, 0, 2]],
     pickups: [['star', 14.5, 8.5]],
   });
-  assert.deepEqual(types(agent()(o)), ['skill', 'fire', 'go']);
+  assert.deepEqual(types(agent()(o)), ['skill', 'fire']);
+});
+
+test('refresh at movement completion without a needless turn or wait command', () => {
+  const act = agent();
+  const o = snapshot({ me: { x: 10.5, y: 9.1667, cell: [10, 8], moving: true, hull: 0 },
+    pickups: [['star', 10.5, 7.5]] });
+  assert.deepEqual(types(act(o)), []);
+  o.first = false;
+  o.tick += 2;
+  delete o.map;
+  o.me.y = 8.5;
+  o.me.moving = false;
+  assert.deepEqual(types(act(o)), ['go']);
+});
+
+test('a newly observed shell can change the next move before it is queued', () => {
+  const act = agent();
+  const o = snapshot({ me: { x: 10.5, y: 9.1667, cell: [10, 8], moving: true,
+    hull: 0, hp: 1, ammo: 0, skillCd: 30 }, pickups: [['star', 10.5, 7.5]] });
+  assert.deepEqual(types(act(o)), []);
+  o.first = false;
+  o.tick += 2;
+  delete o.map;
+  o.me.y = 8.5;
+  o.me.moving = false;
+  o.shells = [[10.5, 4.5, 4, 1]];
+  const out = act(o);
+  assert.notEqual(nextBodyDirection(out, o.me.hull), 0);
+  assert(types(out).includes('go'));
+});
+
+test('one remaining movement tick retains the body queue to avoid a delay', () => {
+  const o = snapshot({ me: { x: 10.5, y: 8.8333, cell: [10, 8], moving: true, hull: 0 },
+    pickups: [['star', 10.5, 7.5]] });
+  assert.deepEqual(types(agent()(o)), ['go']);
 });
 
 test('an incoming shell can justify fire without a visible tank when shield is cooling', () => {
