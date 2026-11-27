@@ -7,6 +7,7 @@ const {pinned, compare} = require('./compare-tank-versions.cjs');
 
 const COOLDOWN = 5;
 const limitation = 'Greedy cooldown filtering of fixed recorded-input proposals only. Recorded life resets are retained. '
+  + 'Proposals scheduled after the recorded death of their life or after the final tick are excluded. '
   + 'Policies are not reevaluated after a suppressed shot; ammunition, movement, turret state, deaths, opponents and hits '
   + 'are not resimulated. Counts are not executable-shot or net-hit estimates.';
 
@@ -40,6 +41,39 @@ function filterCooldown(proposals) {
 
 const shotKey = s => `${s.life}:${s.tick}:${s.dir}`;
 
+function filterRecordedLifetime(proposals, deathTicks, finalTick) {
+  assert(Number.isInteger(finalTick) && finalTick >= 0, 'Missing final replay tick');
+  deathTicks.forEach((tick, i) => assert(Number.isInteger(tick) && tick <= finalTick &&
+    tick >= 0 && (!i || tick > deathTicks[i - 1]), 'Invalid recorded death sequence'));
+  const active = [], canceled = [];
+  for (const shot of proposals) {
+    assert(Number.isInteger(shot.life) && shot.life >= 0 && shot.life <= deathTicks.length,
+      'Shot has no matching recorded life');
+    assert(Number.isInteger(shot.observation_tick) && Number.isInteger(shot.tick) &&
+      shot.tick >= shot.observation_tick && shot.observation_tick <= finalTick,
+      'Invalid shot observation or launch tick');
+    const death = deathTicks[shot.life];
+    assert((shot.life === 0 || shot.observation_tick > deathTicks[shot.life - 1]) &&
+      (death === undefined || shot.observation_tick <= death), 'Observation contradicts recorded life');
+    // Commands execute before projectile damage in a tick. A same-tick shot
+    // can launch; later queued gun commands are lost when this life ends.
+    if (death !== undefined && shot.tick > death) {
+      canceled.push({...shot, reason: 'recorded_death_before_launch', boundary_tick: death});
+    } else if (shot.tick > finalTick) {
+      canceled.push({...shot, reason: 'recorded_match_end_before_launch', boundary_tick: finalTick});
+    } else active.push(shot);
+  }
+  return {active, canceled};
+}
+
+function matchRecordedShots(planned, recorded) {
+  assert.equal(planned.length, recorded.length, 'Recorded shot count differs from live baseline proposals');
+  for (let i = 0; i < planned.length; i++) {
+    assert.equal(planned[i].tick, recorded[i].frame, 'Baseline fire tick differs from referee event');
+    assert.equal(planned[i].dir, recorded[i].event.dir, 'Baseline fire direction differs from referee event');
+  }
+}
+
 function audit(file, baseline, candidate) {
   // This validates the complete trace, pinned source and every recorded action.
   const comparison = compare(file, baseline, [candidate]);
@@ -61,20 +95,23 @@ function audit(file, baseline, candidate) {
     const changed = shotAt(row.observation, changes.get(row.observation.tick) || row.action);
     if (changed) candidateShots.push(changed);
   }
-  assert.equal(baselineShots.length, recorded.length, 'Recorded shot count differs from baseline packages');
   const ordered = shots => shots.sort((a, b) => a.life - b.life || a.tick - b.tick);
   ordered(baselineShots); ordered(candidateShots);
+  const deathTicks = replay.streams.public_events.filter(r => r.event.type === 'kill' &&
+    r.event.victim === version.seat).map(r => r.frame);
+  const finalTick = replay.streams.public_frames.at(-1).source_tick;
+  const baselineLifetime = filterRecordedLifetime(baselineShots, deathTicks, finalTick);
+  const candidateLifetime = filterRecordedLifetime(candidateShots, deathTicks, finalTick);
+  matchRecordedShots(baselineLifetime.active, recorded);
   const baselineByKey = new Map();
-  for (let i = 0; i < baselineShots.length; i++) {
-    const shot = baselineShots[i], actual = recorded[i];
-    assert.equal(shot.tick, actual.frame, 'Baseline fire tick differs from referee event');
-    assert.equal(shot.dir, actual.event.dir, 'Baseline fire direction differs from referee event');
+  for (let i = 0; i < baselineLifetime.active.length; i++) {
+    const shot = baselineLifetime.active[i], actual = recorded[i];
     baselineByKey.set(shotKey(shot), {...shot, shell_id: actual.event.shell_id,
       recorded_enemy_hit: hitIDs.has(actual.event.shell_id)});
   }
-  assert.equal(filterCooldown(baselineShots).conflicts.length, 0, 'Cooldown model contradicts recorded shots');
-  const schedule = filterCooldown(candidateShots);
-  const rawKeys = new Set(candidateShots.map(shotKey)), acceptedKeys = new Set(schedule.accepted.map(shotKey));
+  assert.equal(filterCooldown(baselineLifetime.active).conflicts.length, 0, 'Cooldown model contradicts recorded shots');
+  const schedule = filterCooldown(candidateLifetime.active);
+  const rawKeys = new Set(candidateLifetime.active.map(shotKey)), acceptedKeys = new Set(schedule.accepted.map(shotKey));
   const omitted = [], displaced = [];
   for (const [key, shot] of baselineByKey) {
     if (!rawKeys.has(key)) omitted.push(shot);
@@ -83,12 +120,17 @@ function audit(file, baseline, candidate) {
   const added = schedule.accepted.filter(s => !baselineByKey.has(shotKey(s)));
   const retained = schedule.accepted.length - added.length;
   return {job: meta.job_id, seat: version.seat, calls: rows.length, baseline_reproduced: true,
-    baseline_shots: baselineShots.length, raw_candidate_shots: candidateShots.length,
+    baseline_shots: baselineLifetime.active.length, raw_baseline_proposals: baselineShots.length,
+    raw_candidate_shots: candidateShots.length,
+    candidate_proposals_within_recorded_lifetime: candidateLifetime.active.length,
+    baseline_canceled_by_recorded_lifetime: baselineLifetime.canceled.length,
+    candidate_canceled_by_recorded_lifetime: candidateLifetime.canceled.length,
     accepted_by_cooldown: schedule.accepted.length, conflicts: schedule.conflicts.length,
     retained_baseline_shots: retained, added_accepted_proposals: added.length,
     omitted_baseline_shots: omitted.length, displaced_baseline_shots: displaced.length,
     displaced_recorded_enemy_hits: displaced.filter(s => s.recorded_enemy_hit).length,
-    details: {added, omitted, displaced, conflicts: schedule.conflicts}};
+    details: {added, omitted, displaced, conflicts: schedule.conflicts,
+      baseline_canceled: baselineLifetime.canceled, candidate_canceled: candidateLifetime.canceled}};
 }
 
 function main(args) {
@@ -112,7 +154,7 @@ function main(args) {
     cooldown_ticks: COOLDOWN, limitation, totals, traces}, null, 2));
 }
 
-module.exports = {shotAt, filterCooldown, audit};
+module.exports = {shotAt, filterCooldown, filterRecordedLifetime, matchRecordedShots, audit};
 if (require.main === module) {
   try { main(process.argv.slice(2)); }
   catch (err) { console.error(err.message); process.exitCode = 1; }
