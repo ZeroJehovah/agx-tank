@@ -117,8 +117,71 @@ test('one remaining movement tick cannot fit the new turn and shot', () => {
   assert.deepEqual(types(agent()(committedThreat({y: 11.1667}))), ['go']);
 });
 
-test('do not infer committed-motion damage after the current step has ended', () => {
-  assert.deepEqual(types(agent()(committedThreat({}, [[10.5, 8.5, 4, 1]]))), ['go']);
+test('intercept a visible shell that catches the selected next step', () => {
+  // The tank completes this step on tick 2 and starts its queued go on tick 3.
+  // The incoming shell reaches that step on tick 3; aim and fire fit in ticks
+  // 1 and 2, producing a clash at tick 2 before tank contact.
+  const out = agent()(committedThreat({}, [[10.5, 8.5, 4, 1]]));
+  assert.deepEqual(types(out), ['aim', 'fire', 'go']);
+  assert.equal(out.commands[0].dir, 0);
+});
+
+const plannedPathFixtures = JSON.parse(fs.readFileSync(
+  path.join(__dirname, 'fixtures/intercept-planned-path.json'), 'utf8'));
+for (const fixture of plannedPathFixtures) {
+  test(`check the queued-path interception at ${fixture.job.slice(0, 8)}:${fixture.tick}`, () => {
+    const out = agent()(structuredClone(fixture.observation));
+    const expected = fixture.direction === null ? fixture.body :
+      [{type: 'aim', dir: fixture.direction}, {type: 'fire'}, ...fixture.body];
+    assert.deepEqual(JSON.parse(JSON.stringify(out.commands)), expected);
+  });
+}
+
+test('a route that leaves the incoming lane does not need the delayed interception', () => {
+  const o = committedThreat({}, [[10.5, 6.5, 4, 1]]);
+  const choose = new vm.Script(fs.readFileSync(file, 'utf8') + `
+    o => {
+      let shot;
+      TankKit.step(o, (me, rivals, game) => {
+        shot = interceptShot(me, game, shellRays(me, game), 1, rivals);
+      });
+      return shot;
+    }`).runInNewContext({});
+  assert.equal(choose(o), null);
+});
+
+test('a boosted stationary rival is not guaranteed to consume an incoming shell', () => {
+  const o = structuredClone(plannedPathFixtures.find(f => f.direction === null).observation);
+  o.rivals.find(r => r.seat === 3).effects.boost = 10;
+  assert.deepEqual(types(agent()(o)).slice(0, 2), ['aim', 'fire']);
+});
+
+test('an invulnerable rival is not assumed to stop the incoming shell', () => {
+  const o = structuredClone(plannedPathFixtures.find(f => f.direction === null).observation);
+  o.rivals.find(r => r.seat === 3).effects.spawn_guard = 10;
+  assert.deepEqual(types(agent()(o)).slice(0, 2), ['aim', 'fire']);
+});
+
+test('a rival committed to the current-tick contact can consume the shell', () => {
+  const fixture = plannedPathFixtures.find(f => f.direction === null);
+  const o = structuredClone(fixture.observation);
+  Object.assign(o.rivals.find(r => r.seat === 3),
+    {x: 9.1667, hull: 1, moving: true});
+  assert.deepEqual(JSON.parse(JSON.stringify(agent()(o).commands)), fixture.body);
+});
+
+test('a rival already moving away cannot be treated as a certain blocker', () => {
+  const o = structuredClone(plannedPathFixtures.find(f => f.direction === null).observation);
+  Object.assign(o.rivals.find(r => r.seat === 3),
+    {x: 9.8333, hull: 1, moving: true});
+  assert.deepEqual(types(agent()(o)).slice(0, 2), ['aim', 'fire']);
+});
+
+test('a same-owner tank is not used as a guaranteed shell blocker', () => {
+  const o = structuredClone(plannedPathFixtures.find(f => f.direction === null).observation);
+  o.rivals.find(r => r.seat === 3).seat = 2;
+  o.shells.find(s => s[3] === 0)[3] = 2;
+  assert.deepEqual(types(agent()(o)).slice(0, 2), ['aim', 'fire']);
 });
 
 test('an owned shell cannot be canceled by another owned shell', () => {

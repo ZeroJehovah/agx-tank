@@ -2,7 +2,7 @@
  * 方法类别: 规则与状态机
  * 核心思路: 争夺星核和补给前，比较短距离移动中的炮弹、爆炸和受瞄准风险。
  * 数据与训练: 只使用比赛提供的观察；没有训练参数。
- * 本版改动: 移动中转炮拦截前，排除会在本拍先与另一发可见炮弹抵消的来弹。
+ * 本版改动: 利用当前移动的炮组空档，拦截随后威胁既定路线且未被可见对手提前挡住的来弹。
 END */
 // Based on the official Controller example for AGX tank rsi-tank-3.1.
 // https://agx.cool/#/docs/tank
@@ -283,7 +283,47 @@ function interceptShot(me, game, shells, dir, rivals) {
       }
     }
   }
-  return best || interceptCommittedMove(me, game, shells, rivals);
+  return best || interceptCommittedMove(me, game, shells, rivals) ||
+    (dir !== null ? interceptPlannedPath(me, game, shells, rivals, threats) : null);
+}
+
+// Use turret slots inside the current move to intercept a visible shell
+// threatening the already selected body path after that move has completed.
+function interceptPlannedPath(me, game, shells, rivals, threats) {
+  const own = committedMove(me);
+  if (own.remaining < 2) return null;
+  const canceledBeforeFire = visibleClashesDuringAim(me, rivals, shells);
+  // A visible rival can consume the incoming shell before our next-tick shot.
+  // Use only guaranteed current-tick contact: committed movement, or a disk
+  // containing every possible first movement step of a stationary rival.
+  const stoppedBeforeFire = new Set();
+  for (const s of shells) for (let half = 1; half <= Math.min(2, s.samples); half++) {
+    const x = s.x + s.dx * half / 2, y = s.y + s.dy * half / 2;
+    if (rivals.some(r => {
+      if (r.seat === s.owner || r.effects?.spawn_guard) return false;
+      const p = r.moving ? targetAt(r, committedMove(r, true), 1) : [r.x, r.y];
+      const uncertainty = r.moving ? 0 : r.effects?.boost ? 0.5 : 1 / 3;
+      return Math.hypot(x - p[0], y - p[1]) + uncertainty < 0.5;
+    })) stoppedBeforeFire.add(s);
+  }
+  const [x0, y0] = muzzleAt(me, own, 1);
+  let best = null;
+  for (let dir = 0; dir < 8; dir++) {
+    if (dir === me.turret) continue;
+    const [dx, dy] = DIRS8[dir];
+    const reach = 2 * clearRay(game, x0, y0, dx, dy, SAMPLES - 2);
+    for (let i = 1; i <= reach; i++) {
+      const elapsed = 2 + i;
+      if (best && elapsed >= best.elapsed) break;
+      const x = x0 + dx * i / 2, y = y0 + dy * i / 2;
+      if (threats.some(({shell: s, impact}) => !canceledBeforeFire.has(s) && !stoppedBeforeFire.has(s) && elapsed < impact &&
+          (x - s.x - s.dx * elapsed / 2) ** 2 + (y - s.y - s.dy * elapsed / 2) ** 2 < 0.25)) {
+        best = {dir, elapsed};
+        break;
+      }
+    }
+  }
+  return best;
 }
 
 function aimRays(game, rivals) {
