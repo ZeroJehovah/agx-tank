@@ -230,7 +230,7 @@ function rememberShells(me, game) {
     shellMemoryTracks = [];
     shellMemoryTick = game.tick;
   }
-  const visible = new Set(game.shells.map(shellKey)), hidden = [];
+  const visible = new Set(game.shells.map(shellKey)), hidden = [], matchedBounces = new Map();
   for (const previous of shellMemoryTracks) {
     if (game.tick - previous.seen > 16) continue;
     const s = {...previous};
@@ -238,11 +238,19 @@ function rememberShells(me, game) {
     for (let i = 0; i < 2 * (game.tick - shellMemoryTick); i++) {
       if (!advanceMemoryShell(game, s)) { alive = false; break; }
     }
-    if (!alive || visible.has(shellKey(s)) || memoryPositionVisible(me, game, s)) continue;
+    if (!alive) continue;
+    const id = shellKey(s);
+    if (visible.has(id)) {
+      // Reacquisition must not grant two more ricochets. These are only the
+      // bounces inferred since first sight; ambiguous matches use the minimum.
+      matchedBounces.set(id, Math.min(matchedBounces.get(id) ?? Infinity, s.bounces));
+      continue;
+    }
+    if (memoryPositionVisible(me, game, s)) continue;
     hidden.push(s);
   }
   shellMemoryTracks = hidden.concat(game.shells.filter(s => s.owner !== me.seat)
-    .map(s => ({...s, bounces: 0, seen: game.tick}))).slice(-64);
+    .map(s => ({...s, bounces: matchedBounces.get(shellKey(s)) ?? 0, seen: game.tick}))).slice(-64);
   shellMemoryTick = game.tick;
   shellMemoryTerrain = game.map;
   return hidden.map(s => {

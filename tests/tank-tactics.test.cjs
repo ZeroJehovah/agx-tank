@@ -108,6 +108,40 @@ test('mixed brick and steel corner reflects a diagonal shell on both axes', () =
   assert.deepEqual(shell, { x: 12.5, y: 9.5, dir: 5, bounces: 1 });
 });
 
+test('reacquiring a shell preserves two inferred ricochets and rejects a third', () => {
+  const source = fs.readFileSync(file, 'utf8');
+  const api = new vm.Script(source + '\n({rememberShells, tracks: () => shellMemoryTracks})').runInNewContext({});
+  const o = snapshot({ me: { x: 10.5, y: 6.5, cell: [10, 6] } });
+  const game = { map: o.map, tile: (x, y) => o.map[y]?.[x] || 's' };
+  // Reduced observed path of a7d463cd shell 170: two border ricochets
+  // happen while occluded, followed by three consecutive reobservations.
+  for (const [tick, raw] of [
+    [1, [13.5, 5.5, 1]], [5, null], [7, null],
+    [13, [14.5, 8.5, 5]], [15, [12.5, 10.5, 5]], [17, [10.5, 12.5, 5]],
+  ]) {
+    game.tick = tick;
+    game.shells = raw ? [{ x: raw[0], y: raw[1], dir: raw[2], owner: 2 }] : [];
+    api.rememberShells(o.me, game);
+    if (tick >= 13) assert.equal(api.tracks()[0].bounces, 2);
+  }
+  game.tick = 20;
+  game.shells = [];
+  assert.equal(api.rememberShells(o.me, game).length, 1);
+  game.tick = 25;
+  assert.equal(api.rememberShells(o.me, game).length, 0);
+  assert.equal(api.tracks().length, 0);
+});
+
+test('a new unmatched shell has no inferred previous bounces', () => {
+  const source = fs.readFileSync(file, 'utf8');
+  const api = new vm.Script(source + '\n({rememberShells, tracks: () => shellMemoryTracks})').runInNewContext({});
+  const o = snapshot();
+  const game = { map: o.map, tile: (x, y) => o.map[y]?.[x] || 's', tick: 1,
+    shells: [{ x: 18.5, y: 1.5, dir: 3, owner: 2 }] };
+  api.rememberShells(o.me, game);
+  assert.equal(api.tracks()[0].bounces, 0);
+});
+
 function nextBodyDirection(out, heading) {
   for (const c of out.commands) {
     if (c.type === 'go') return heading;
