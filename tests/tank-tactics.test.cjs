@@ -24,6 +24,56 @@ function snapshot({ me = {}, rivals = [], shells = [], pickups = [], bombs = [],
 
 const types = out => Array.from(out.commands, c => c.type);
 
+const contactFixtures = JSON.parse(fs.readFileSync(
+  path.join(__dirname, 'fixtures/intercept-contact-phase.json'), 'utf8'));
+for (const fixture of contactFixtures) {
+  test(`fire before the incoming shell contacts the tank at ${fixture.job.slice(0, 8)}:${fixture.tick}`, () => {
+    const out = agent()(structuredClone(fixture.observation));
+    assert.deepEqual(JSON.parse(JSON.stringify(out.commands)), fixture.expected);
+  });
+}
+
+function immediateIntercept(observation) {
+  const choose = new vm.Script(fs.readFileSync(file, 'utf8') + `
+    o => {
+      let choice;
+      TankKit.step(o, (me, rivals, game) => {
+        choice = interceptShot(me, game, shellRays(me, game), null, rivals);
+      });
+      return choice;
+    }`).runInNewContext({});
+  return JSON.parse(JSON.stringify(choose(observation)));
+}
+
+test('a half-tile gap leaves time for an aligned interception in all cardinal directions', () => {
+  for (const [dx, dy, dir] of [[0, -1, 0], [1, 0, 2], [0, 1, 4], [-1, 0, 6]]) {
+    const o = snapshot({me: {turret: dir, skillCd: 30},
+      shells: [[10.5 + dx, 10.5 + dy, (dir + 4) % 8, 1]]});
+    assert.deepEqual(immediateIntercept(o), {dir, elapsed: 1});
+  }
+});
+
+test('first-half-step tank contact is too early for an interception', () => {
+  const o = snapshot({me: {turret: 6, skillCd: 30}, shells: [[10, 10.5, 2, 1]]});
+  assert.equal(immediateIntercept(o), null);
+});
+
+test('moving into a first-half-step contact does not make a simultaneous clash safe', () => {
+  const o = snapshot({me: {x: 10.1667, cell: [9, 10], moving: true,
+    hull: 3, turret: 6, skillCd: 30}, shells: [[9.5, 10.5, 2, 1]]});
+  assert.equal(immediateIntercept(o), null);
+});
+
+test('an immediate threat cannot wait a tick for the turret to turn', () => {
+  const o = snapshot({me: {turret: 2, skillCd: 30}, shells: [[9.5, 10.5, 2, 1]]});
+  assert.equal(immediateIntercept(o), null);
+});
+
+test('a ray passing exactly half a tile away is not a tank-contact threat', () => {
+  const o = snapshot({me: {turret: 6, skillCd: 30}, shells: [[9.5, 10, 2, 1]]});
+  assert.equal(immediateIntercept(o), null);
+});
+
 const interceptFixtures = JSON.parse(fs.readFileSync(
   path.join(__dirname, 'fixtures/committed-move-intercept.json'), 'utf8'));
 for (const fixture of interceptFixtures) {

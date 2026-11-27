@@ -251,10 +251,12 @@ function interceptShot(me, game, shells, dir, rivals) {
   const threats = [];
   for (const s of shells) {
     if (s.owner === me.seat) continue;
-    for (let i = 0; i <= s.samples; i++) {
-      const [x, y] = points[i];
+    for (let i = 1; i <= s.samples; i++) {
+      // Movement completes before both projectile half-steps of this tick.
+      const [x, y] = points[i + i % 2];
       const ux = x - s.x - s.dx * i / 2, uy = y - s.y - s.dy * i / 2;
-      if (ux * ux + uy * uy > 0.31) continue;
+      // Half-tile separation is still time to clash before tank contact.
+      if (ux * ux + uy * uy >= 0.25) continue;
       if (i / 2 >= guard && i > 1) threats.push({shell: s, impact: i});
       break;
     }
