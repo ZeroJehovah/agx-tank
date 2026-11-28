@@ -2,7 +2,7 @@
  * 方法类别: 规则与状态机
  * 核心思路: 争夺星核和补给前，比较短距离移动中的炮弹、爆炸和受瞄准风险。
  * 数据与训练: 只使用比赛提供的观察；没有训练参数。
- * 本版改动: 保留目的格避让，按已见炸弹的固定位置与引信记住短时遮挡中的爆炸范围。
+ * 本版改动: 保留炸弹记忆，立即前进前避开尚在移动中的对手原格。
 END */
 // Based on the official Controller example for AGX tank rsi-tank-3.1.
 // https://agx.cool/#/docs/tank
@@ -522,7 +522,7 @@ function strategicPlan(me, game, nearest, shots, occupied, blast) {
 
 function onIdle(me, rivals, game, avoidCommitted = false) {
   rememberBombs(game);
-  const occupied = new Set(), committedDestinations = new Set();
+  const occupied = new Set(), committedCells = new Set();
   let nearest = null;
   for (const r of rivals) {
     occupied.add(key(...r.cell));
@@ -531,12 +531,20 @@ function onIdle(me, rivals, game, avoidCommitted = false) {
     if (r.moving) {
       const destination = committedMove(r, true);
       const x = Math.floor(destination.cx), y = Math.floor(destination.cy);
-      if (Math.abs(x - me.cell[0]) + Math.abs(y - me.cell[1]) === 1) committedDestinations.add(key(x, y));
+      if (Math.abs(x - me.cell[0]) + Math.abs(y - me.cell[1]) === 1) committedCells.add(key(x, y));
+      // A move still occupies its origin on its final tick, even after the
+      // reported rival cell changes. This matters only for our immediate go;
+      // a turn or an already committed own move gives the rival time to leave.
+      if (!me.moving) {
+        const [rx, ry] = DIRS4[r.hull], [dx, dy] = DIRS4[me.hull];
+        if (x - rx === me.cell[0] + dx && y - ry === me.cell[1] + dy)
+          committedCells.add(key(x - rx, y - ry));
+      }
     }
     const range = Math.hypot(r.x - me.x, r.y - me.y);
     if (!nearest || range < nearest.range) nearest = {r, range};
   }
-  if (avoidCommitted) for (const destination of committedDestinations) occupied.add(destination);
+  if (avoidCommitted) for (const destination of committedCells) occupied.add(destination);
   const attacks = attackOptions(me, game, rivals), blasts = blastZones(game);
   const intent = strategicPlan(me, game, nearest, attacks.best, occupied, blasts.union);
   let dir = intent.dir;
@@ -570,7 +578,7 @@ function onIdle(me, rivals, game, avoidCommitted = false) {
     // chosen step enters a reserved cell; leave other moves and waits intact.
     if (!avoidCommitted && dir !== null) {
       const [dx, dy] = DIRS4[dir];
-      if (committedDestinations.has(key(me.cell[0] + dx, me.cell[1] + dy)))
+      if (committedCells.has(key(me.cell[0] + dx, me.cell[1] + dy)))
         return onIdle(me, rivals, game, true);
     }
     if (me.skillCd === 0 && !me.shieldHp &&
