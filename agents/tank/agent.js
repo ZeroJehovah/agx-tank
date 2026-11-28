@@ -706,5 +706,19 @@ const TankKit = (() => {
   }
   return {step, dirTo, tile};
 })();
-function act(o) { return TankKit.step(o, typeof onIdle === 'function' ? onIdle : null); }
+function act(o) {
+  const out = TankKit.step(o, typeof onIdle === 'function' ? onIdle : null);
+  const me = o.me;
+  // A rejected step reveals nearby occupancy even when the tank is hidden.
+  // Keep attacks and body timing intact when adding this last-HP fallback.
+  const blocked = (o.events || []).some(e => e[0] === 'rejected' && e[1] === 'go' && e[2] === 'blocked_tank');
+  if (me.hp === 1 && !me.moving && me.skill === 'shield' && me.skillCd === 0 &&
+      !me.shieldHp && !me.effects?.spawn_guard && blocked && out.commands.length < 16 &&
+      !out.commands.some(c => ['fire', 'skill', 'bomb'].includes(c.type))) {
+    const hasAim = out.commands.some(c => c.type === 'aim');
+    const hasBody = out.commands.some(c => ['go', 'turn', 'wait'].includes(c.type));
+    if (!hasAim || !hasBody) out.commands.unshift({type: 'skill'});
+  }
+  return out;
+}
 // ==== End of official tank driving kit ====
