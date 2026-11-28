@@ -1,0 +1,49 @@
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const vm=require('node:vm');
+const {test}=require('node:test');
+const source=fs.readFileSync(process.env.TANK_POLICY_SOURCE||path.join(__dirname,'../agents/tank/agent.js'),'utf8');
+const fixture=JSON.parse(fs.readFileSync(path.join(__dirname,'fixtures/own-ricochet-wait.json')));
+const input=()=>structuredClone(fixture.observation);
+const act=o=>JSON.parse(JSON.stringify(new vm.Script(source+'\nact').runInNewContext({})(o)));
+const original=[{type:'turn',side:'right'},{type:'turn',side:'right'},{type:'go'}];
+
+test('leave now when an own reflection reaches the stationary tank before its next callback',()=>{
+  assert.deepEqual(act(input()).commands,[{type:'go'}]);
+});
+
+test('a second-tick reflected hit is a route warning for waiting, not certain damage',()=>{
+  const inspect=new vm.Script(source+`\no=>{let result;TankKit.step(o,(me,rivals,game)=>{
+    const shells=shellRays(me,game,rivals),empty={bombs:[]};
+    result={wait:risk(me,null,shells,[],empty),north:risk(me,0,shells,[],empty)};
+  });return result;}`).runInNewContext({});
+  const r=inspect(input());
+  assert(r.wait.cost>r.north.cost);
+  assert.equal(r.wait.hpLoss,0);
+  assert.equal(r.north.hpLoss,0);
+  assert(!act(input()).commands.some(c=>['skill','fire'].includes(c.type)));
+});
+
+test('no shell and an enemy-owned shell keep the original objective',()=>{
+  const empty=input();empty.shells=[];assert.deepEqual(act(empty).commands,original);
+  const enemy=input();enemy.shells[0][3]=0;assert.deepEqual(act(enemy).commands,original);
+});
+
+test('protection lasting beyond the next callback keeps the original objective',()=>{
+  const shield=input();shield.me.shieldHp=2;shield.me.effects.shield=3;
+  assert.deepEqual(act(shield).commands,original);
+  const guard=input();guard.me.effects.spawn_guard=3;
+  assert.deepEqual(act(guard).commands,original);
+});
+
+test('a reflection beyond the two-tick waiting interval can still be reconsidered later',()=>{
+  const o=input();o.shells[0][0]-=1;o.shells[0][1]+=1;
+  assert.deepEqual(act(o).commands,[{type:'wait'}]);
+});
+
+test('an obstructed escape does not invent an available route',()=>{
+  const o=input(),grid=o.map.map(r=>r.split(''));
+  grid[8][11]='s';o.map=grid.map(r=>r.join(''));
+  assert.notDeepEqual(act(o).commands,[{type:'go'}]);
+});
