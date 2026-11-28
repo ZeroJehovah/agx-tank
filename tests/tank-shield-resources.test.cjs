@@ -39,3 +39,24 @@ test('a queued skill canceled by the original death consumes no cooldown', () =>
   assert.equal(lifetime.active.length, 0);
   assert.equal(filterCooldown(lifetime.active).accepted.length, 0);
 });
+test('a ready stationary turn shares the first gun tick before a delayed shield', () => {
+  const o = {tick: 67, me: {deaths: 0, moving: false}};
+  const action = {commands: [{type: 'fire'}, {type: 'turn', side: 'left'}, {type: 'skill'}, {type: 'go'}]};
+  assert.equal(skillAt(o, action).tick, 68);
+});
+test('a stationary wait does not itself postpone a same-tick gun skill', () => {
+  assert.equal(skillAt({tick: 67, me: {deaths: 0, moving: false}},
+    {commands: [{type: 'wait'}, {type: 'skill'}]}).tick, 67);
+});
+test('a body behind an existing movement cannot be assumed ready now', () => {
+  assert.throws(() => skillAt({tick: 67, me: {deaths: 0, moving: true}},
+    {commands: [{type: 'fire'}, {type: 'turn', side: 'left'}, {type: 'skill'}]}), /not ready/);
+});
+test('two queued body commands before a skill require a fuller body model', () => {
+  assert.throws(() => skillAt({tick: 67, me: {deaths: 0, moving: false}},
+    {commands: [{type: 'turn', side: 'left'}, {type: 'turn', side: 'left'}, {type: 'skill'}]}), /not ready/);
+});
+test('a body behind a second gun prefix cannot execute in the current tick', () => {
+  assert.throws(() => skillAt({tick: 67, me: {deaths: 0, moving: false}},
+    {commands: [{type: 'aim', dir: 4}, {type: 'fire'}, {type: 'turn', side: 'left'}, {type: 'skill'}]}), /not ready/);
+});

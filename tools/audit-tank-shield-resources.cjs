@@ -10,11 +10,17 @@ function skillAt(o, action) {
   const count = action.commands.filter(c => c.type === 'skill').length;
   assert(count <= 1, 'Multiple skill commands in one packet are unsupported');
   if (!count) return null;
-  let delay = 0;
+  let delay = 0, currentBodyUsed = false;
   for (const c of action.commands) {
     if (c.type === 'skill') return {tick: o.tick + delay, life: o.me.deaths, observation_tick: o.tick};
-    assert(['aim', 'fire', 'bomb'].includes(c.type), 'Cannot infer skill time behind a body command');
-    delay++;
+    if (['aim', 'fire', 'bomb'].includes(c.type)) delay++;
+    else {
+      // One ready stationary turn/wait shares the current tick with its first
+      // gun command. It does not delay that gun lane; later bodies are unknown.
+      assert(['turn', 'wait'].includes(c.type) && o.me.moving === false && !currentBodyUsed && delay <= 1,
+        'Cannot infer skill time behind a body command that is not ready in the current tick');
+      currentBodyUsed = true;
+    }
   }
 }
 
