@@ -2,7 +2,7 @@
  * 方法类别: 规则与状态机
  * 核心思路: 争夺星核和补给前，比较短距离移动中的炮弹、爆炸和受瞄准风险。
  * 数据与训练: 只使用比赛提供的观察；没有训练参数。
- * 本版改动: 保留遮挡炸弹记忆，为多个当前炮口本拍可形成的致命夹击提前开盾。
+ * 本版改动: 保留炸弹记忆与即时夹击盾，在假想后续炮线中按疾驰转向不占车身计算起步。
 END */
 // Based on the official Controller example for AGX tank rsi-tank-3.1.
 // https://agx.cool/#/docs/tank
@@ -399,7 +399,8 @@ function reactionRays(game, rivals, extraStep = true) {
     // One hypothetical extra step can open a lane at the end of our own move.
     for (let h = 0; h < 4; h++) {
       const [dx, dy] = DIRS4[h], x = move.cx + dx, y = move.cy + dy;
-      const start = move.remaining + turns(r.hull, h);
+      const turnDelay = r.effects?.boost > move.remaining ? 0 : turns(r.hull, h);
+      const start = move.remaining + turnDelay;
       const ticks = r.effects?.boost > start + 1 ? 2 : 3;
       const ready = start + ticks;
       if (ready < LOOK_TICKS && game.passable(Math.floor(x), Math.floor(y))) add(x, y, ready, 0.55);
