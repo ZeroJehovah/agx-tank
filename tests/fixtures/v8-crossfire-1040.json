@@ -1,0 +1,178 @@
+{
+  "job": "c1729897-f2a7-4976-bacd-cb4fb98fa186",
+  "tick": 576,
+  "observation": {
+    "tick": 576,
+    "first": false,
+    "size": 21,
+    "center": [
+      10.5,
+      10.5
+    ],
+    "me": {
+      "seat": 2,
+      "x": 9.5,
+      "y": 9.5,
+      "cell": [
+        9,
+        9
+      ],
+      "moving": false,
+      "hull": 2,
+      "turret": 3,
+      "hp": 2,
+      "ammo": 3,
+      "fireCd": 4,
+      "reload": 11,
+      "skill": "shield",
+      "skillCd": 0,
+      "effects": {},
+      "shieldHp": 0,
+      "pierce": false,
+      "bombCd": 0,
+      "bombActive": false,
+      "lives": 1,
+      "score": 8,
+      "kills": 2,
+      "deaths": 2,
+      "stars": 0
+    },
+    "rivals": [
+      {
+        "seat": 0,
+        "x": 10.5,
+        "y": 10.5,
+        "cell": [
+          10,
+          10
+        ],
+        "moving": false,
+        "hull": 3,
+        "turret": 7,
+        "hp": 2,
+        "effects": {
+          "shield": 13
+        }
+      },
+      {
+        "seat": 3,
+        "x": 8.5,
+        "y": 9.5,
+        "cell": [
+          8,
+          9
+        ],
+        "moving": false,
+        "hull": 0,
+        "turret": 2,
+        "hp": 3,
+        "effects": {}
+      }
+    ],
+    "board": [
+      [
+        0,
+        12,
+        2,
+        1
+      ],
+      [
+        1,
+        9,
+        1,
+        1
+      ],
+      [
+        2,
+        8,
+        1,
+        1
+      ],
+      [
+        3,
+        24,
+        2,
+        1
+      ]
+    ],
+    "shells": [],
+    "pickups": [
+      [
+        "ammo",
+        1.5,
+        1.5
+      ],
+      [
+        "ammo",
+        19.5,
+        1.5
+      ],
+      [
+        "ammo",
+        19.5,
+        19.5
+      ],
+      [
+        "ammo",
+        1.5,
+        19.5
+      ],
+      [
+        "repair",
+        2.5,
+        7.5
+      ],
+      [
+        "repair",
+        13.5,
+        2.5
+      ],
+      [
+        "repair",
+        18.5,
+        13.5
+      ],
+      [
+        "repair",
+        7.5,
+        18.5
+      ],
+      [
+        "star",
+        7.5,
+        10.5
+      ]
+    ],
+    "bombs": [],
+    "events": [
+      [
+        "hit_dealt",
+        0,
+        1
+      ]
+    ],
+    "map": [
+      "sssssssssssssssssssss",
+      "s......g.g.gb..gb...s",
+      "s...smbb..ssb.g.....s",
+      "s....b.bw...s.gs....s",
+      "sb..g.bs...bbwgmg.s.s",
+      "sg.smgb....b..wg.bm.s",
+      "s.gggw.bb......bb.b.s",
+      "s...w......wg.b.sbbgs",
+      "sbbsb..gb...b.b..w..s",
+      "sgs.b..w...........gs",
+      "s.s...............s.s",
+      "sg...........w.bb.sgs",
+      "s..w..b.b...bg..bsbbs",
+      "sgbbs.b.gw......w...s",
+      "s.b.bb.........wggg.s",
+      "s.mb.gw..b....bg.s.gs",
+      "s.s.g.gwbb...sb.g...s",
+      "s....sg.s...wb.b....s",
+      "s.....g.bss..bbms...s",
+      "s...bg..bg.g.g......s",
+      "sssssssssssssssssssss"
+    ]
+  }
+}
