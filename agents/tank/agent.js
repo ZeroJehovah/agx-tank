@@ -2,7 +2,7 @@
  * 方法类别: 规则与状态机
  * 核心思路: 争夺星核和补给前，比较短距离移动中的炮弹、爆炸和受瞄准风险。
  * 数据与训练: 只使用比赛提供的观察；没有训练参数。
- * 本版改动: 最后一点血时比较修理包和星核的实际路径，避免为更远的星核放弃补血。
+ * 本版改动: 校正炮弹归属、格角遮挡、射线末端接触和半格擦过时的拦截判断。
 END */
 // Based on the official Controller example for AGX tank rsi-tank-3.1.
 // https://agx.cool/#/docs/tank
@@ -150,8 +150,10 @@ function motion(me, dir) {
 // The straight segment ends at an obstacle; later ricochets can be reevaluated when visible.
 function clearRay(game, x, y, dx, dy, samples) {
   for (let i = 1; i <= samples; i++) {
-    const px = Math.floor(x + dx * (i - 1) / 2), py = Math.floor(y + dy * (i - 1) / 2);
-    const nx = Math.floor(x + dx * i / 2), ny = Math.floor(y + dy * i / 2);
+    // At a grid line, use the cell just ahead along the ray. Plain floor
+    // chooses the wrong side of north/west boundaries and diagonal corners.
+    const px = Math.floor(x + dx * ((i - 1) / 2 + 1e-7)), py = Math.floor(y + dy * ((i - 1) / 2 + 1e-7));
+    const nx = Math.floor(x + dx * (i / 2 + 1e-7)), ny = Math.floor(y + dy * (i / 2 + 1e-7));
     if (solid(game, nx, ny) || (px !== nx && py !== ny && solid(game, nx, py) && solid(game, px, ny))) return (i - 1) / 2;
   }
   return samples / 2;
@@ -160,9 +162,11 @@ function clearRay(game, x, y, dx, dy, samples) {
 function shellRays(me, game) {
   const rays = [];
   for (const s of game.shells) {
-    if (s.owner === me.seat) continue;
     const [dx, dy] = DIRS8[s.dir];
-    rays.push({x: s.x, y: s.y, dx, dy, samples: clearRay(game, s.x, s.y, dx, dy, SAMPLES) * 2});
+    // Our own shell can hit us after ricocheting. Keep it in the damage risk,
+    // but retain ownership because only different owners' shells can clash.
+    rays.push({x: s.x, y: s.y, dx, dy, owner: s.owner,
+      samples: clearRay(game, s.x, s.y, dx, dy, SAMPLES) * 2});
   }
   return rays;
 }
@@ -173,6 +177,7 @@ function interceptShot(me, game, shells, dir) {
   const guard = me.effects?.spawn_guard || 0;
   const threats = [];
   for (const s of shells) {
+    if (s.owner === me.seat) continue;
     for (let i = 0; i <= s.samples; i++) {
       const [x, y] = points[i];
       const ux = x - s.x - s.dx * i / 2, uy = y - s.y - s.dy * i / 2;
@@ -194,8 +199,10 @@ function interceptShot(me, game, shells, dir) {
       const elapsed = 2 * delay + i;
       if (best && elapsed >= best.elapsed) break;
       const x = x0 + dx * i / 2, y = y0 + dy * i / 2;
+      // A half-tile separation is a near miss in recorded referee events.
+      // Standard shells occupy half-grid points, so this requires overlap.
       if (threats.some(({shell: s, impact}) => elapsed < impact &&
-          (x - s.x - s.dx * elapsed / 2) ** 2 + (y - s.y - s.dy * elapsed / 2) ** 2 <= 0.25)) {
+          (x - s.x - s.dx * elapsed / 2) ** 2 + (y - s.y - s.dy * elapsed / 2) ** 2 < 0.25)) {
         best = {dir: shotDir, elapsed};
         break;
       }
@@ -271,9 +278,13 @@ function reactionExposure(x, y, tick, rays) {
     const ux = x - r.x, uy = y - r.y;
     const along = (ux * r.dx + uy * r.dy) / r.norm;
     const cross = ux * r.dy - uy * r.dx;
-    if (along < 0.2 || along > r.reach + 0.1 || cross * cross > SHOT_CONTACT_RADIUS2 * r.norm) continue;
-    const flight = Math.max(1, Math.ceil(along - 0.35));
-    if (r.fireAt + flight - 1 > tick || r.lastLaunch + Math.ceil(along + 0.35) - 1 < tick) continue;
+    // The tank's edge can overlap the last clear shell position even when
+    // its center projects just beyond the ray. Check the finite segment.
+    const pastEnd = Math.max(0, along - r.reach);
+    if (along < 0.2 || cross * cross / r.norm + pastEnd * pastEnd * r.norm > SHOT_CONTACT_RADIUS2) continue;
+    const contactAlong = Math.min(along, r.reach);
+    const flight = Math.max(1, Math.ceil(contactAlong - 0.35));
+    if (r.fireAt + flight - 1 > tick || r.lastLaunch + Math.ceil(contactAlong + 0.35) - 1 < tick) continue;
     const distance = along * Math.sqrt(r.norm);
     best = Math.max(best, r.confidence * (distance <= 2.5 ? 1.25 : distance <= 4.5 ? 0.9 : 0.65));
   }

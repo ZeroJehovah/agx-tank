@@ -103,6 +103,18 @@ test('an incoming shell can justify fire without a visible tank when shield is c
   assert.deepEqual(types(agent()(o)), ['fire']);
 });
 
+test('aim head-on when the diagonal interception would miss by half a tile', () => {
+  const o = snapshot({
+    me: { x: 8.1667, y: 18.5, cell: [7, 18], moving: true, hull: 3, turret: 0, skillCd: 41 },
+    rivals: [{ seat: 2, x: 3.5, y: 18.5, cell: [3, 18], moving: false, hull: 1,
+      turret: 0, hp: 3, effects: { spawn_guard: 14 } }],
+    shells: [[5.5, 18.5, 2, 2]],
+  });
+  const out = agent()(o);
+  assert.deepEqual(types(out), ['aim', 'fire']);
+  assert.equal(out.commands[0].dir, 6);
+});
+
 test('finish moving onto a visible star before making another course change', () => {
   const o = snapshot({
     me: { x: 10.5, y: 8.1667, cell: [10, 7], moving: true, hull: 0 },
@@ -192,6 +204,93 @@ test('use shield against an immediate shell when side exits are blocked', () => 
     me: { hp: 1 }, shells: [[10.5, 9.5, 4, 2]], blocks: [[9, 10, 's'], [11, 10, 's'], [10, 11, 's']],
   });
   assert.equal(types(agent()(o))[0], 'skill');
+});
+
+test('shield against our own returning shell when it cannot be dodged', () => {
+  const o = snapshot({
+    me: { hp: 1 }, shells: [[11.5, 9.5, 5, 0]],
+    blocks: [[9, 10, 's'], [10, 11, 's']],
+  });
+  assert.equal(types(agent()(o))[0], 'skill');
+});
+
+test('do not attempt to intercept a shell with the same owner', () => {
+  const o = snapshot({
+    me: { hp: 1, skillCd: 30, hull: 2, turret: 1 }, shells: [[12.5, 8.5, 5, 0]],
+    blocks: [[9, 10, 's'], [10, 11, 's']],
+  });
+  assert(!types(agent()(o)).includes('fire'));
+  o.shells[0][3] = 2;
+  assert(types(agent()(o)).includes('fire'));
+});
+
+test('our outgoing shell does not spend shield or change the pickup route', () => {
+  const o = snapshot({
+    me: { hp: 1, hull: 1 }, shells: [[11.5, 9.5, 1, 0]], pickups: [['star', 12.5, 10.5]],
+  });
+  const out = agent()(o);
+  assert.equal(nextBodyDirection(out, o.me.hull), 1);
+  assert(!types(out).includes('skill'));
+});
+
+test('pause the next step before crossing our own returning diagonal shell', () => {
+  const o = snapshot({
+    me: { x: 12.1667, y: 10.5, cell: [11, 10], moving: true, hull: 3, hp: 1, skillCd: 12 },
+    shells: [[14.5, 14.5, 7, 0]], pickups: [['star', 10.5, 10.5]],
+  });
+  assert.equal(nextBodyDirection(agent()(o), o.me.hull), null);
+});
+
+test('diagonal shots can pass a single corner wall in every rotation', () => {
+  for (const [dx, dy, dir] of [[1, -1, 1], [1, 1, 3], [-1, 1, 5], [-1, -1, 7]]) {
+    for (const block of [[10 + dx, 10, 's'], [10, 10 + dy, 's']]) {
+      const o = snapshot({
+        me: { turret: dir, skillCd: 30 }, blocks: [block],
+        rivals: [{ seat: 2, x: 10.5 + dx * 2, y: 10.5 + dy * 2,
+          cell: [10 + dx * 2, 10 + dy * 2], moving: false, turret: dir }],
+      });
+      assert(types(agent()(o)).includes('fire'), `direction ${dir}, wall ${block}`);
+    }
+  }
+});
+
+test('two corner walls block a diagonal shot in every rotation', () => {
+  for (const [dx, dy, dir] of [[1, -1, 1], [1, 1, 3], [-1, 1, 5], [-1, -1, 7]]) {
+    const o = snapshot({
+      me: { turret: dir, skillCd: 30 }, blocks: [[10 + dx, 10, 's'], [10, 10 + dy, 's']],
+      rivals: [{ seat: 2, x: 10.5 + dx * 2, y: 10.5 + dy * 2,
+        cell: [10 + dx * 2, 10 + dy * 2], moving: false, turret: dir }],
+    });
+    assert(!types(agent()(o)).includes('fire'), `direction ${dir}`);
+  }
+});
+
+test('do not treat a wall beside the shell corner as protection for the next move', () => {
+  const o = snapshot({
+    me: { x: 16.5, y: 4.1667, cell: [16, 3], moving: true, hull: 0, hp: 1, skillCd: 11 },
+    shells: [[11.5, 7.5, 1, 0]], pickups: [['star', 16.5, 2.5]], blocks: [[15, 4, 'b']],
+  });
+  assert.equal(nextBodyDirection(agent()(o), o.me.hull), null);
+});
+
+test('shield when our tank overlaps the end of a shot just before a wall', () => {
+  const o = snapshot({
+    me: { x: 15.5, y: 16.1667, cell: [15, 16], moving: true, hull: 2, turret: 2,
+      hp: 1, fireCd: 2 },
+    rivals: [{ seat: 3, x: 17.5, y: 14.5, cell: [17, 14], moving: false,
+      hull: 0, turret: 5, hp: 3 }],
+    blocks: [[14, 17, 's']], pickups: [['star', 15.5, 18.5]],
+  });
+  assert.equal(types(agent()(o))[0], 'skill');
+});
+
+test('the end of a reaction ray threatens only tanks within contact radius', () => {
+  const exposure = new vm.Script(fs.readFileSync(file, 'utf8') + '\nreactionExposure').runInNewContext({});
+  const rays = [{ x: 17.5, y: 14.5, dx: -1, dy: 1, norm: 2, reach: 2,
+    fireAt: 1, lastLaunch: 6, confidence: 1 }];
+  assert(exposure(15.5, 16.8333, 2, rays) > 0);
+  assert.equal(exposure(15.5, 17.3333, 2, rays), 0);
+  assert.equal(exposure(15.5, 16.8333, 1, rays), 0);
 });
 
 test('shield before a close rival turns to shoot the unfinished move at one HP', () => {
