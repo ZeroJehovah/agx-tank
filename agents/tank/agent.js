@@ -2,7 +2,7 @@
  * 方法类别: 规则与状态机
  * 核心思路: 争夺星核和补给前，比较短距离移动中的炮弹、爆炸和受瞄准风险。
  * 数据与训练: 只使用比赛提供的观察；没有训练参数。
- * 本版改动: 保留移动转炮拦截，仅当下一步驶入可见对手已开始移动的目的格时重新选路。
+ * 本版改动: 保留目的格避让，为多个当前炮口本拍可形成的致命夹击提前开盾。
 END */
 // Based on the official Controller example for AGX tank rsi-tank-3.1.
 // https://agx.cool/#/docs/tank
@@ -423,6 +423,26 @@ function imminentReaction(me, game, rivals, dir) {
   return false;
 }
 
+function imminentCrossfire(me, game, rivals, dir) {
+  if (me.hp < 2 || rivals.length < me.hp || (me.effects?.spawn_guard || 0) > 1) return false;
+  // Movement finishes before both shell half-steps. Only consider a shot
+  // from each current turret this tick; enemy cooldowns are not observable.
+  const [x, y] = motion(me, dir)[2];
+  let threats = 0;
+  for (const rival of rivals) {
+    const [sx, sy] = muzzleAt(rival, committedMove(rival, true), 0);
+    const [dx, dy] = DIRS8[rival.turret];
+    const halves = 2 * clearRay(game, sx, sy, dx, dy, 2);
+    for (let half = 1; half <= halves; half++) {
+      if ((x - sx - dx * half / 2) ** 2 + (y - sy - dy * half / 2) ** 2 < 0.25) {
+        if (++threats >= me.hp) return true;
+        break;
+      }
+    }
+  }
+  return false;
+}
+
 function risk(me, dir, shells, rays, blasts, response = []) {
   const points = motion(me, dir), hits = [];
   for (const s of shells) {
@@ -557,7 +577,8 @@ function onIdle(me, rivals, game, avoidCommitted = false) {
     if (me.skillCd === 0 && !me.shieldHp &&
         ((best.hpLoss > 0 && best.firstHit <= 4) ||
          (me.hp <= 2 && nearest && nearest.range <= 3 && best.exposure > 0.85) ||
-         (me.hp === 1 && imminentReaction(me, game, rivals, dir)))) {
+         (me.hp === 1 && imminentReaction(me, game, rivals, dir)) ||
+         imminentCrossfire(me, game, rivals, dir))) {
       me.useSkill();
       shielding = true;
     }
