@@ -2,7 +2,7 @@
  * 方法类别: 规则与状态机
  * 核心思路: 争夺星核和补给前，比较短距离移动中的炮弹、爆炸和受瞄准风险。
  * 数据与训练: 只使用比赛提供的观察；没有训练参数。
- * 本版改动: 按已完成格和移动结束时点评估对手当前炮塔方向的暴露风险。
+ * 本版改动: 保留实际炮口风险；移动中利用炮组空档，仅向仍在完成已开始移动的对手转炮射击。
 END */
 // Based on the official Controller example for AGX tank rsi-tank-3.1.
 // https://agx.cool/#/docs/tank
@@ -74,7 +74,8 @@ function muzzleAt(me, move, delay) {
   return [move.cx - dx, move.cy - dy];
 }
 
-function attackOptions(me, game, rivals, prefix = 0) {
+// Extra moving shots may require contact before the rival's current step ends.
+function attackOptions(me, game, rivals, prefix = 0, onlyCommitted = false) {
   let best = null, aimed = null;
   if (me.ammo < 1 || me.fireCd !== 0 || !rivals.length) return {best, aimed};
   const own = committedMove(me);
@@ -83,6 +84,7 @@ function attackOptions(me, game, rivals, prefix = 0) {
     return {
       pos: Array.from({length: 10}, (_, t) => targetAt(r, move, t)),
       guard: r.effects?.spawn_guard || 0,
+      until: onlyCommitted ? move.remaining : Infinity,
       finisher: r.hp === 1 && !r.effects?.shield ? 0.7 : 0,
     };
   });
@@ -99,7 +101,7 @@ function attackOptions(me, game, rivals, prefix = 0) {
       for (const target of targets) {
         const [rx, ry] = target.pos[t];
         const error = (x - rx) ** 2 + (y - ry) ** 2;
-        if (error > SHOT_CONTACT_RADIUS2 || t <= target.guard) continue;
+        if (error > SHOT_CONTACT_RADIUS2 || t <= target.guard || t > target.until) continue;
         score = Math.max(score, target.finisher - 0.46 * t - 1.1 * error);
       }
       if (score === -Infinity) continue;
@@ -784,6 +786,15 @@ function onIdle(me, rivals, game, avoidCommitted = false) {
       // can fire right after shield without postponing the next body command.
       else if (shielding && committedMove(me).remaining > 1 &&
           attackOptions(me, game, rivals, 1).aimed) me.fire();
+      else {
+        const shot = attackOptions(me, game, rivals, Number(shielding), true).best;
+        // Aim uses one gun tick; a preceding shield uses another. Fire may
+        // share the tick when the next body command can first start.
+        if (intent.shoot && shot && shot.dir !== me.turret &&
+            committedMove(me).remaining >= 1 + Number(shielding)) {
+          me.aim(shot.dir); me.fire();
+        }
+      }
     }
     me.face(dir); me.go(); return;
   }
