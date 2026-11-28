@@ -2,7 +2,7 @@
  * 方法类别: 规则与状态机
  * 核心思路: 争夺星核和补给前，比较短距离移动中的炮弹、爆炸和受瞄准风险。
  * 数据与训练: 只使用比赛提供的观察；没有训练参数。
- * 本版改动: 自身反弹走位预警覆盖静止等待后至少两拍的再次观察间隔。
+ * 本版改动: 保留两拍等待时域的自身炮线避让，一血无目标和已知威胁时移向附近中央草丛。
 END */
 // Based on the official Controller example for AGX tank rsi-tank-3.1.
 // https://agx.cool/#/docs/tank
@@ -690,7 +690,15 @@ function strategicPlan(me, game, nearest, shots, occupied, blast) {
     path = route(game, me.cell, (x, y) => dist([x, y], center) <= 4 && shotDir(game, [x, y], nearest.r.cell) >= 0, avoid);
     if (path) return path;
   }
-  return route(game, me.cell, (x, y) => dist([x, y], center) <= 2.5, avoid) || {dir: null};
+  const central = route(game, me.cell, (x, y) => dist([x, y], center) <= 2.5, avoid);
+  // With no other objective, wait in nearby central grass at one HP.
+  if (me.hp === 1 && !nearest && !me.moving && !game.shells.length && !blast.size && central?.steps === 0 &&
+      game.tile(...me.cell) !== 'g') {
+    const cover = route(game, me.cell, (x, y) => game.tile(x, y) === 'g' &&
+      dist([x, y], center) <= 2.5, avoid, 3);
+    if (cover) return cover;
+  }
+  return central || {dir: null};
 }
 
 function onIdle(me, rivals, game, avoidCommitted = false) {
