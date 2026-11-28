@@ -1,0 +1,325 @@
+[
+  {
+    "job": "574bbdea-09f0-4a06-8c5f-f342876dae6f",
+    "tick": 371,
+    "direction": 0,
+    "observation": {
+      "tick": 371,
+      "first": false,
+      "size": 21,
+      "center": [
+        10.5,
+        10.5
+      ],
+      "me": {
+        "seat": 3,
+        "x": 10.5,
+        "y": 11.8333,
+        "cell": [
+          10,
+          12
+        ],
+        "moving": true,
+        "hull": 2,
+        "turret": 1,
+        "hp": 1,
+        "ammo": 3,
+        "fireCd": 0,
+        "reload": 4,
+        "skill": "shield",
+        "skillCd": 96,
+        "effects": {},
+        "shieldHp": 0,
+        "pierce": false,
+        "bombCd": 0,
+        "bombActive": false,
+        "lives": 2,
+        "score": 4,
+        "kills": 0,
+        "deaths": 1,
+        "stars": 0
+      },
+      "rivals": [
+        {
+          "seat": 0,
+          "x": 10.5,
+          "y": 6.5,
+          "cell": [
+            10,
+            6
+          ],
+          "moving": false,
+          "hull": 3,
+          "turret": 4,
+          "hp": 1,
+          "effects": {}
+        },
+        {
+          "seat": 1,
+          "x": 12.1667,
+          "y": 11.5,
+          "cell": [
+            12,
+            11
+          ],
+          "moving": true,
+          "hull": 1,
+          "turret": 6,
+          "hp": 2,
+          "effects": {}
+        }
+      ],
+      "board": [
+        [
+          0,
+          17,
+          3,
+          1
+        ],
+        [
+          1,
+          12,
+          2,
+          1
+        ],
+        [
+          2,
+          9,
+          1,
+          1
+        ],
+        [
+          3,
+          4,
+          2,
+          1
+        ]
+      ],
+      "shells": [
+        [
+          10.5,
+          10.5,
+          4,
+          0
+        ]
+      ],
+      "pickups": [
+        [
+          "ammo",
+          18.5,
+          6.5
+        ],
+        [
+          "ammo",
+          14.5,
+          18.5
+        ],
+        [
+          "ammo",
+          2.5,
+          14.5
+        ],
+        [
+          "repair",
+          12.5,
+          13.5
+        ]
+      ],
+      "bombs": [],
+      "events": [],
+      "map": [
+        "sssssssssssssssssssss",
+        "s....bwbw....m..b...s",
+        "s...b...g..ws.......s",
+        "s...gg.mm...wbbsb...s",
+        "sb.bm.g.....mmgbmgb.s",
+        "s..sbbbs.......b.g.bs",
+        "s..bg..g.g..ss.bg..ws",
+        "sm.bm.ss....msgs.m.bs",
+        "s.swm.smb...b....mgws",
+        "s.w...........g...m.s",
+        "s....b.........b....s",
+        "s.....g........m..w.s",
+        "swgm....b...bms.mws.s",
+        "sb.m.sgsm....ss.mb.ms",
+        "sw..gb.ss..g.g..gb..s",
+        "sb.g.b...mb..sbbbs..s",
+        "s.bgmbgmm.....g.mb.bs",
+        "s...bsbbw...mm.gg...s",
+        "s.......sw.mg...b...s",
+        "s...b..m....wbwb....s",
+        "sssssssssssssssssssss"
+      ]
+    }
+  },
+  {
+    "job": "a9bfa723-b946-41e3-8f44-41eff1c66660",
+    "tick": 675,
+    "direction": 6,
+    "observation": {
+      "tick": 675,
+      "first": false,
+      "size": 21,
+      "center": [
+        10.5,
+        10.5
+      ],
+      "me": {
+        "seat": 1,
+        "x": 13.8333,
+        "y": 10.5,
+        "cell": [
+          14,
+          10
+        ],
+        "moving": true,
+        "hull": 1,
+        "turret": 5,
+        "hp": 1,
+        "ammo": 4,
+        "fireCd": 0,
+        "reload": 0,
+        "skill": "shield",
+        "skillCd": 66,
+        "effects": {},
+        "shieldHp": 0,
+        "pierce": false,
+        "bombCd": 0,
+        "bombActive": false,
+        "lives": 2,
+        "score": 17,
+        "kills": 3,
+        "deaths": 1,
+        "stars": 2
+      },
+      "rivals": [
+        {
+          "seat": 2,
+          "x": 12.8333,
+          "y": 6.5,
+          "cell": [
+            12,
+            6
+          ],
+          "moving": true,
+          "hull": 3,
+          "turret": 4,
+          "hp": 2,
+          "effects": {}
+        },
+        {
+          "seat": 3,
+          "x": 10.5,
+          "y": 10.5,
+          "cell": [
+            10,
+            10
+          ],
+          "moving": false,
+          "hull": 0,
+          "turret": 2,
+          "hp": 1,
+          "effects": {
+            "shield": 29
+          }
+        }
+      ],
+      "board": [
+        [
+          0,
+          5,
+          0,
+          0
+        ],
+        [
+          1,
+          17,
+          2,
+          1
+        ],
+        [
+          2,
+          17,
+          1,
+          1
+        ],
+        [
+          3,
+          17,
+          3,
+          1
+        ]
+      ],
+      "shells": [
+        [
+          12.5,
+          10.5,
+          2,
+          3
+        ]
+      ],
+      "pickups": [
+        [
+          "ammo",
+          1.5,
+          2.5
+        ],
+        [
+          "ammo",
+          18.5,
+          1.5
+        ],
+        [
+          "ammo",
+          19.5,
+          18.5
+        ],
+        [
+          "ammo",
+          2.5,
+          19.5
+        ],
+        [
+          "ammo",
+          4.5,
+          4.5
+        ],
+        [
+          "ammo",
+          16.5,
+          16.5
+        ],
+        [
+          "ammo",
+          4.5,
+          16.5
+        ]
+      ],
+      "bombs": [],
+      "events": [],
+      "map": [
+        "sssssssssssssssssssss",
+        "s....gbmg.....gwg...s",
+        "s...s....ssgmbgsw...s",
+        "s...s..w...g.ss.b...s",
+        "sgwb...g.........ss.s",
+        "sws...wg..g..b.....gs",
+        "sggs...s.......w...bs",
+        "s.bs.b.s...g.ssggw.ms",
+        "s.m................gs",
+        "s.gg...g..........s.s",
+        "s.s..g.........g..s.s",
+        "s.sb.........g...gg.s",
+        "sg............m...m.s",
+        "sm.wggss.g...s.b.sb.s",
+        "sb...w.......s...sggs",
+        "sg...m.b..g..gwm..sws",
+        "s.ss.........g...bwgs",
+        "s...b.ss.g.b.w..s...s",
+        "s...wsgb.gss....s...s",
+        "s...gwg.....gm.g....s",
+        "sssssssssssssssssssss"
+      ]
+    }
+  }
+]

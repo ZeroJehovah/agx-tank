@@ -2,7 +2,7 @@
  * 方法类别: 规则与状态机
  * 核心思路: 争夺星核和补给前，比较短距离移动中的炮弹、爆炸和受瞄准风险。
  * 数据与训练: 只使用比赛提供的观察；没有训练参数。
- * 本版改动: 校正炮弹归属、格角遮挡、射线末端接触和半格擦过时的拦截判断。
+ * 本版改动: 在移动空档或炮冷却最后一拍先转炮，随后拦截威胁既定路线的可见来弹。
 END */
 // Based on the official Controller example for AGX tank rsi-tank-3.1.
 // https://agx.cool/#/docs/tank
@@ -171,22 +171,101 @@ function shellRays(me, game) {
   return rays;
 }
 
-function interceptShot(me, game, shells, dir) {
-  if (!shells.length || me.ammo < 1 || me.fireCd !== 0) return null;
+// Only predict cancellations during a one-tick turret turn. Decline when
+// another visible shell or any reachable visible tank could change the pair.
+function visibleClashesDuringAim(me, rivals, shells) {
+  const own = committedMove(me), removed = new Set();
+  const position = (s, half) => [s.x + s.dx * half / 2, s.y + s.dy * half / 2];
+  const overlap = (a, b) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 < 0.25;
+  for (let a = 0; a < shells.length; a++) for (let b = a + 1; b < shells.length; b++) {
+    const first = shells[a], second = shells[b];
+    if (first.owner === second.owner) continue;
+    for (let half = 1; half <= Math.min(2, first.samples, second.samples); half++) {
+      if (!overlap(position(first, half), position(second, half))) continue;
+      let clear = true;
+      for (let h = 1; h <= half && clear; h++) for (const s of [first, second]) {
+        const p = position(s, h);
+        if (overlap(p, targetAt(me, own, 1))) { clear = false; break; }
+        // A visible rival could move half a tile or fire a diagonal shell this
+        // tick. Include muzzle offset, flight and contact radius without
+        // relying on its unknown command queue or gun cooldown.
+        if (rivals.some(r => Math.hypot(p[0] - r.x, p[1] - r.y) <= 2.5)) {
+          clear = false; break;
+        }
+        for (let k = 0; k < shells.length; k++) {
+          if (k === a || k === b || shells[k].owner === s.owner || shells[k].samples < h) continue;
+          if (overlap(p, position(shells[k], h))) { clear = false; break; }
+        }
+      }
+      if (clear) { removed.add(first); removed.add(second); }
+      break;
+    }
+  }
+  return removed;
+}
+
+// During the already committed move, tank positions after each tick are fixed.
+// A turn and shot can fit before the next body command, including a shot that
+// intercepts a visible shell before it reaches that committed path.
+function interceptCommittedMove(me, game, shells, rivals) {
+  const own = committedMove(me);
+  if (own.remaining < 2 || me.effects?.spawn_guard) return null;
+  const threats = [];
+  for (const s of shells) {
+    if (s.owner === me.seat) continue;
+    for (let i = 1; i <= Math.min(s.samples, own.remaining * 2); i++) {
+      // Tanks finish this tick's movement before either shell half-step.
+      const [x, y] = targetAt(me, own, Math.ceil(i / 2));
+      const dx = x - s.x - s.dx * i / 2, dy = y - s.y - s.dy * i / 2;
+      if (dx * dx + dy * dy < 0.25) {
+        threats.push({shell: s, impact: i});
+        break;
+      }
+    }
+  }
+  if (!threats.length) return null;
+  const canceledBeforeFire = visibleClashesDuringAim(me, rivals, shells);
+  let best = null;
+  for (let dir = 0; dir < 8; dir++) {
+    const delay = Number(dir !== me.turret), [dx, dy] = DIRS8[dir];
+    const [x0, y0] = muzzleAt(me, own, delay);
+    const reach = 2 * clearRay(game, x0, y0, dx, dy, 2 * (own.remaining - delay));
+    for (let i = 1; i <= reach; i++) {
+      const elapsed = 2 * delay + i;
+      if (best && elapsed >= best.elapsed) break;
+      const x = x0 + dx * i / 2, y = y0 + dy * i / 2;
+      if (threats.some(({shell: s, impact}) => !(delay && canceledBeforeFire.has(s)) && elapsed < impact &&
+          (x - s.x - s.dx * elapsed / 2) ** 2 + (y - s.y - s.dy * elapsed / 2) ** 2 < 0.25)) {
+        best = {dir, elapsed};
+        break;
+      }
+    }
+  }
+  return best;
+}
+
+function interceptShot(me, game, shells, dir, rivals) {
+  if (!shells.length || me.ammo < 1 || me.fireCd > 1) return null;
   const points = motion(me, dir);
   const guard = me.effects?.spawn_guard || 0;
   const threats = [];
   for (const s of shells) {
     if (s.owner === me.seat) continue;
-    for (let i = 0; i <= s.samples; i++) {
-      const [x, y] = points[i];
+    for (let i = 1; i <= s.samples; i++) {
+      // Movement completes before both projectile half-steps of this tick.
+      const [x, y] = points[i + i % 2];
       const ux = x - s.x - s.dx * i / 2, uy = y - s.y - s.dy * i / 2;
-      if (ux * ux + uy * uy > 0.31) continue;
+      // Half-tile separation is still time to clash before tank contact.
+      if (ux * ux + uy * uy >= 0.25) continue;
       if (i / 2 >= guard && i > 1) threats.push({shell: s, impact: i});
       break;
     }
   }
-  if (!threats.length) return null;
+  // Aim during the final cooldown tick; the queued shot is ready next tick.
+  // Keep the current body schedule and require the same visible-path checks.
+  if (me.fireCd === 1) return threats.length && dir !== null ?
+    interceptPlannedPath(me, game, shells, rivals, threats) : null;
+  if (!threats.length) return interceptCommittedMove(me, game, shells, rivals);
   const own = committedMove(me);
   let best = null;
   // With a body command, only an already-aimed shot can fit the same tick.
@@ -204,6 +283,46 @@ function interceptShot(me, game, shells, dir) {
       if (threats.some(({shell: s, impact}) => elapsed < impact &&
           (x - s.x - s.dx * elapsed / 2) ** 2 + (y - s.y - s.dy * elapsed / 2) ** 2 < 0.25)) {
         best = {dir: shotDir, elapsed};
+        break;
+      }
+    }
+  }
+  return best || interceptCommittedMove(me, game, shells, rivals) ||
+    (dir !== null ? interceptPlannedPath(me, game, shells, rivals, threats) : null);
+}
+
+// Turn during the current move, then fire before or alongside the next body
+// command to intercept a visible shell threatening the selected path.
+function interceptPlannedPath(me, game, shells, rivals, threats) {
+  const own = committedMove(me);
+  if (own.remaining < 1) return null;
+  const canceledBeforeFire = visibleClashesDuringAim(me, rivals, shells);
+  // A visible rival can consume the incoming shell before our next-tick shot.
+  // Use only guaranteed current-tick contact: committed movement, or a disk
+  // containing every possible first movement step of a stationary rival.
+  const stoppedBeforeFire = new Set();
+  for (const s of shells) for (let half = 1; half <= Math.min(2, s.samples); half++) {
+    const x = s.x + s.dx * half / 2, y = s.y + s.dy * half / 2;
+    if (rivals.some(r => {
+      if (r.seat === s.owner || r.effects?.spawn_guard) return false;
+      const p = r.moving ? targetAt(r, committedMove(r, true), 1) : [r.x, r.y];
+      const uncertainty = r.moving ? 0 : r.effects?.boost ? 0.5 : 1 / 3;
+      return Math.hypot(x - p[0], y - p[1]) + uncertainty < 0.5;
+    })) stoppedBeforeFire.add(s);
+  }
+  const [x0, y0] = muzzleAt(me, own, 1);
+  let best = null;
+  for (let dir = 0; dir < 8; dir++) {
+    if (dir === me.turret) continue;
+    const [dx, dy] = DIRS8[dir];
+    const reach = 2 * clearRay(game, x0, y0, dx, dy, SAMPLES - 2);
+    for (let i = 1; i <= reach; i++) {
+      const elapsed = 2 + i;
+      if (best && elapsed >= best.elapsed) break;
+      const x = x0 + dx * i / 2, y = y0 + dy * i / 2;
+      if (threats.some(({shell: s, impact}) => !canceledBeforeFire.has(s) && !stoppedBeforeFire.has(s) && elapsed < impact &&
+          (x - s.x - s.dx * elapsed / 2) ** 2 + (y - s.y - s.dy * elapsed / 2) ** 2 < 0.25)) {
+        best = {dir, elapsed};
         break;
       }
     }
@@ -427,11 +546,14 @@ function onIdle(me, rivals, game) {
       me.useSkill();
       shielding = true;
     }
-    if (!shielding && best.hpLoss > 0) intercept = interceptShot(me, game, shells, dir);
+    if (!shielding && best.hpLoss > 0) intercept = interceptShot(me, game, shells, dir, rivals);
   }
   if (dir !== null) {
     // One ready turret command can run on the same tick as a body command.
-    if (intercept) me.fire();
+    if (intercept) {
+      if (me.turret !== intercept.dir) me.aim(intercept.dir);
+      me.fire();
+    }
     else if (!intent.escaping) {
       if (!shielding && attacks.aimed) me.fire();
       // The body cannot start a new command this tick anyway. The ready gun

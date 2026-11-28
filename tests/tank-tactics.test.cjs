@@ -24,6 +24,318 @@ function snapshot({ me = {}, rivals = [], shells = [], pickups = [], bombs = [],
 
 const types = out => Array.from(out.commands, c => c.type);
 
+const contactFixtures = JSON.parse(fs.readFileSync(
+  path.join(__dirname, 'fixtures/intercept-contact-phase.json'), 'utf8'));
+for (const fixture of contactFixtures) {
+  test(`fire before the incoming shell contacts the tank at ${fixture.job.slice(0, 8)}:${fixture.tick}`, () => {
+    const out = agent()(structuredClone(fixture.observation));
+    assert.deepEqual(JSON.parse(JSON.stringify(out.commands)), fixture.expected);
+  });
+}
+
+function immediateIntercept(observation) {
+  const choose = new vm.Script(fs.readFileSync(file, 'utf8') + `
+    o => {
+      let choice;
+      TankKit.step(o, (me, rivals, game) => {
+        choice = interceptShot(me, game, shellRays(me, game), null, rivals);
+      });
+      return choice;
+    }`).runInNewContext({});
+  return JSON.parse(JSON.stringify(choose(observation)));
+}
+
+test('a half-tile gap leaves time for an aligned interception in all cardinal directions', () => {
+  for (const [dx, dy, dir] of [[0, -1, 0], [1, 0, 2], [0, 1, 4], [-1, 0, 6]]) {
+    const o = snapshot({me: {turret: dir, skillCd: 30},
+      shells: [[10.5 + dx, 10.5 + dy, (dir + 4) % 8, 1]]});
+    assert.deepEqual(immediateIntercept(o), {dir, elapsed: 1});
+  }
+});
+
+test('first-half-step tank contact is too early for an interception', () => {
+  const o = snapshot({me: {turret: 6, skillCd: 30}, shells: [[10, 10.5, 2, 1]]});
+  assert.equal(immediateIntercept(o), null);
+});
+
+test('moving into a first-half-step contact does not make a simultaneous clash safe', () => {
+  const o = snapshot({me: {x: 10.1667, cell: [9, 10], moving: true,
+    hull: 3, turret: 6, skillCd: 30}, shells: [[9.5, 10.5, 2, 1]]});
+  assert.equal(immediateIntercept(o), null);
+});
+
+test('an immediate threat cannot wait a tick for the turret to turn', () => {
+  const o = snapshot({me: {turret: 2, skillCd: 30}, shells: [[9.5, 10.5, 2, 1]]});
+  assert.equal(immediateIntercept(o), null);
+});
+
+test('a ray passing exactly half a tile away is not a tank-contact threat', () => {
+  const o = snapshot({me: {turret: 6, skillCd: 30}, shells: [[9.5, 10, 2, 1]]});
+  assert.equal(immediateIntercept(o), null);
+});
+
+const interceptFixtures = JSON.parse(fs.readFileSync(
+  path.join(__dirname, 'fixtures/committed-move-intercept.json'), 'utf8'));
+for (const fixture of interceptFixtures) {
+  test(`turn and fire before the committed movement is hit at ${fixture.job.slice(0, 8)}:${fixture.tick}`, () => {
+    const out = agent()(structuredClone(fixture.observation));
+    assert.deepEqual(JSON.parse(JSON.stringify(out.commands.slice(0, 2))),
+      [{type: 'aim', dir: fixture.direction}, {type: 'fire'}]);
+    assert.equal(types(out).filter(type => type === 'fire').length, 1);
+    assert.deepEqual(types(out).slice(2), ['turn', 'go']);
+  });
+}
+
+function committedThreat(me = {}, shells = [[10.5, 9.5, 4, 1]]) {
+  return snapshot({
+    me: {x: 10.5, y: 10.8333, cell: [10, 11], moving: true, hull: 2,
+      turret: 1, hp: 1, skillCd: 60, ...me},
+    shells, pickups: [['star', 10.5, 14.5]],
+  });
+}
+
+test('use the free turret tick to intercept before the committed step completes', () => {
+  const out = agent()(committedThreat());
+  assert.deepEqual(types(out), ['aim', 'fire', 'go']);
+  assert.equal(out.commands[0].dir, 0);
+});
+
+test('retain an aligned interception without adding an aim command', () => {
+  assert.deepEqual(types(agent()(committedThreat({turret: 0}))), ['fire', 'go']);
+});
+
+test('do not fire an interception with no ammo or cooldown beyond the next tick', () => {
+  for (const me of [{ammo: 0}, {fireCd: 2}])
+    assert(!types(agent()(committedThreat(me))).includes('fire'));
+});
+
+test('do not delay a stationary body command to add a turret turn', () => {
+  assert.deepEqual(types(agent()(committedThreat({moving: false, y: 11.5}))), ['go']);
+});
+
+test('fire alongside the next body command after the last movement tick', () => {
+  const out = agent()(committedThreat({y: 11.1667}));
+  assert.deepEqual(types(out), ['aim', 'fire', 'go']);
+  assert.equal(out.commands[0].dir, 0);
+});
+
+test('turn and fire after the final movement tick before the recorded fatal hit', () => {
+  const fixture = JSON.parse(fs.readFileSync(
+    path.join(__dirname, 'fixtures/intercept-last-tick.json'), 'utf8'));
+  assert.deepEqual(JSON.parse(JSON.stringify(agent()(fixture.observation).commands)), fixture.expected);
+});
+
+test('a current-tick impact is too early for a last-tick turret turn', () => {
+  const out = agent()(committedThreat({y: 11.1667}, [[10.5, 10.5, 4, 1]]));
+  assert.deepEqual(types(out), ['go']);
+});
+
+test('a last-tick interception still requires usable ammunition and cooldown', () => {
+  for (const me of [{ammo: 0}, {fireCd: 2}]) {
+    const out = agent()(committedThreat({y: 11.1667, ...me}));
+    assert(!types(out).includes('fire'));
+  }
+});
+
+test('a last-tick own shell cannot be stopped by firing at it', () => {
+  const out = agent()(committedThreat({y: 11.1667}, [[10.5, 9.5, 4, 0]]));
+  assert(!types(out).includes('fire'));
+});
+
+const cooldownInterceptFixtures = JSON.parse(fs.readFileSync(
+  path.join(__dirname, 'fixtures/intercept-cooldown.json'), 'utf8'));
+for (const fixture of cooldownInterceptFixtures) {
+  test(`aim before cooldown ends to intercept at ${fixture.job.slice(0, 8)}:${fixture.tick}`, () => {
+    const out = agent()(structuredClone(fixture.observation));
+    assert.deepEqual(JSON.parse(JSON.stringify(out.commands)), fixture.expected);
+  });
+}
+
+test('use the final cooldown tick for aiming with one or two movement ticks left', () => {
+  for (const y of [10.8333, 11.1667]) {
+    const out = agent()(committedThreat({y, fireCd: 1}));
+    assert.deepEqual(JSON.parse(JSON.stringify(out.commands)),
+      [{type: 'aim', dir: 0}, {type: 'fire'}, {type: 'go'}]);
+  }
+});
+
+test('a cooling aligned gun cannot fire on the current tick', () => {
+  const out = agent()(committedThreat({turret: 0, fireCd: 1}));
+  assert.deepEqual(types(out), ['go']);
+});
+
+test('cooldown aiming does not delay departure from a stationary position', () => {
+  const out = agent()(committedThreat({moving: false, y: 11.5, fireCd: 1}));
+  assert.deepEqual(types(out), ['go']);
+});
+
+test('a cooling gun cannot intercept a shell hitting before its next-tick shot', () => {
+  const out = agent()(committedThreat({y: 11.1667, fireCd: 1}, [[10.5, 10.5, 4, 1]]));
+  assert.deepEqual(types(out), ['go']);
+});
+
+test('cooldown aiming still excludes own shells and prefers a ready shield', () => {
+  assert(!types(agent()(committedThreat({fireCd: 1}, [[10.5, 9.5, 4, 0]]))).includes('fire'));
+  const out = agent()(committedThreat({fireCd: 1, skillCd: 0}));
+  assert.equal(out.commands[0].type, 'skill');
+  assert(!types(out).includes('fire'));
+});
+
+test('intercept a visible shell that catches the selected next step', () => {
+  // The tank completes this step on tick 2 and starts its queued go on tick 3.
+  // The incoming shell reaches that step on tick 3; aim and fire fit in ticks
+  // 1 and 2, producing a clash at tick 2 before tank contact.
+  const out = agent()(committedThreat({}, [[10.5, 8.5, 4, 1]]));
+  assert.deepEqual(types(out), ['aim', 'fire', 'go']);
+  assert.equal(out.commands[0].dir, 0);
+});
+
+const plannedPathFixtures = JSON.parse(fs.readFileSync(
+  path.join(__dirname, 'fixtures/intercept-planned-path.json'), 'utf8'));
+for (const fixture of plannedPathFixtures) {
+  test(`check the queued-path interception at ${fixture.job.slice(0, 8)}:${fixture.tick}`, () => {
+    const out = agent()(structuredClone(fixture.observation));
+    const expected = fixture.direction === null ? fixture.body :
+      [{type: 'aim', dir: fixture.direction}, {type: 'fire'}, ...fixture.body];
+    assert.deepEqual(JSON.parse(JSON.stringify(out.commands)), expected);
+  });
+}
+
+test('a route that leaves the incoming lane does not need the delayed interception', () => {
+  const o = committedThreat({}, [[10.5, 6.5, 4, 1]]);
+  const choose = new vm.Script(fs.readFileSync(file, 'utf8') + `
+    o => {
+      let shot;
+      TankKit.step(o, (me, rivals, game) => {
+        shot = interceptShot(me, game, shellRays(me, game), 1, rivals);
+      });
+      return shot;
+    }`).runInNewContext({});
+  assert.equal(choose(o), null);
+});
+
+test('a boosted stationary rival is not guaranteed to consume an incoming shell', () => {
+  const o = structuredClone(plannedPathFixtures.find(f => f.direction === null).observation);
+  o.rivals.find(r => r.seat === 3).effects.boost = 10;
+  assert.deepEqual(types(agent()(o)).slice(0, 2), ['aim', 'fire']);
+});
+
+test('an invulnerable rival is not assumed to stop the incoming shell', () => {
+  const o = structuredClone(plannedPathFixtures.find(f => f.direction === null).observation);
+  o.rivals.find(r => r.seat === 3).effects.spawn_guard = 10;
+  assert.deepEqual(types(agent()(o)).slice(0, 2), ['aim', 'fire']);
+});
+
+test('a rival committed to the current-tick contact can consume the shell', () => {
+  const fixture = plannedPathFixtures.find(f => f.direction === null);
+  const o = structuredClone(fixture.observation);
+  Object.assign(o.rivals.find(r => r.seat === 3),
+    {x: 9.1667, hull: 1, moving: true});
+  assert.deepEqual(JSON.parse(JSON.stringify(agent()(o).commands)), fixture.body);
+});
+
+test('a rival already moving away cannot be treated as a certain blocker', () => {
+  const o = structuredClone(plannedPathFixtures.find(f => f.direction === null).observation);
+  Object.assign(o.rivals.find(r => r.seat === 3),
+    {x: 9.8333, hull: 1, moving: true});
+  assert.deepEqual(types(agent()(o)).slice(0, 2), ['aim', 'fire']);
+});
+
+test('a same-owner tank is not used as a guaranteed shell blocker', () => {
+  const o = structuredClone(plannedPathFixtures.find(f => f.direction === null).observation);
+  o.rivals.find(r => r.seat === 3).seat = 2;
+  o.shells.find(s => s[3] === 0)[3] = 2;
+  assert.deepEqual(types(agent()(o)).slice(0, 2), ['aim', 'fire']);
+});
+
+test('an owned shell cannot be canceled by another owned shell', () => {
+  assert(!types(agent()(committedThreat({}, [[10.5, 9.5, 4, 0]]))).includes('fire'));
+});
+
+test('spawn protection keeps the new interception from spending a shot', () => {
+  assert(!types(agent()(committedThreat({effects: {spawn_guard: 10}}))).includes('fire'));
+});
+
+test('a ready shield retains priority over the new interception', () => {
+  const out = agent()(committedThreat({skillCd: 0}));
+  assert.equal(out.commands[0].type, 'skill');
+  assert(!types(out).includes('fire'));
+});
+
+test('do not turn and fire after the visible threat is already canceled this tick', () => {
+  const fixture = JSON.parse(fs.readFileSync(
+    path.join(__dirname, 'fixtures/visible-clash-before-aim.json'), 'utf8'));
+  assert.deepEqual(types(agent()(fixture.observation)), ['go']);
+});
+
+function crossingShells({me = {}, rivals = [], shells, blocks = []} = {}) {
+  return snapshot({
+    me: {x: 9.1667, y: 8.5, cell: [8, 8], moving: true, hull: 3,
+      turret: 7, hp: 2, skillCd: 96, ...me},
+    rivals, shells: shells || [[8.5, 8.5, 3, 0], [10.5, 10.5, 7, 1]], blocks,
+  });
+}
+
+function canceledShells(o) {
+  const probe = new vm.Script(fs.readFileSync(file, 'utf8') + `
+    o => {
+      let indices;
+      TankKit.step(o, (me, rivals, game) => {
+        const shells = shellRays(me, game);
+        const canceled = visibleClashesDuringAim(me, rivals, shells);
+        indices = shells.flatMap((s, i) => canceled.has(s) ? [i] : []);
+      });
+      return indices;
+    }`).runInNewContext({});
+  return Array.from(probe(o));
+}
+
+test('existing different-owner shells overlap before the next-tick shot', () => {
+  assert.deepEqual(canceledShells(crossingShells()), [0, 1]);
+});
+
+test('same-owner projectiles do not protect against the incoming shell', () => {
+  assert.deepEqual(canceledShells(crossingShells({
+    shells: [[8.5, 8.5, 3, 1], [10.5, 10.5, 7, 1]],
+  })), []);
+});
+
+test('a half-tile separation is insufficient for existing shells to cancel', () => {
+  assert.deepEqual(canceledShells(crossingShells({
+    shells: [[8.5, 8.5, 3, 0], [10.5, 11, 7, 1]],
+  })), []);
+});
+
+test('a wall before the intersection invalidates the predicted cancellation', () => {
+  assert.deepEqual(canceledShells(crossingShells({blocks: [[9, 9, 's']]})), []);
+});
+
+test('contact with our committed path makes a projected shell pair ambiguous', () => {
+  assert.deepEqual(canceledShells(crossingShells({
+    me: {x: 9.5, y: 8.8333, cell: [9, 9], hull: 2},
+  })), []);
+});
+
+test('a visible rival able to fire into the pair prevents relying on cancellation', () => {
+  assert.deepEqual(canceledShells(crossingShells({
+    rivals: [{seat: 2, x: 11.5, y: 9.5, cell: [11, 9], moving: false,
+      hull: 0, turret: 0, hp: 3, effects: {}}],
+  })), []);
+});
+
+test('an earlier third-shell intersection leaves the original threat unresolved', () => {
+  const canceled = canceledShells(crossingShells({
+    shells: [[8.5, 8.5, 3, 0], [10.5, 10.5, 7, 1], [9.5, 9.5, 7, 2]],
+  }));
+  assert(!canceled.includes(1));
+});
+
+test('an intersection after the turn tick does not cancel the interception', () => {
+  assert.deepEqual(canceledShells(crossingShells({
+    shells: [[7.5, 7.5, 3, 0], [10.5, 10.5, 7, 1]],
+  })), []);
+});
+
 function nextBodyDirection(out, heading) {
   for (const c of out.commands) {
     if (c.type === 'go') return heading;
