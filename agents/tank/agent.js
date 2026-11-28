@@ -2,7 +2,7 @@
  * 方法类别: 规则与状态机
  * 核心思路: 争夺星核和补给前，比较短距离移动中的炮弹、爆炸和受瞄准风险。
  * 数据与训练: 只使用比赛提供的观察；没有训练参数。
- * 本版改动: 保留遮挡炸弹记忆，为多个当前炮口本拍可形成的致命夹击提前开盾。
+ * 本版改动: 保留即时夹击与炸弹记忆，一血时提前为可见敌弹的短时钢板反弹开盾。
 END */
 // Based on the official Controller example for AGX tank rsi-tank-3.1.
 // https://agx.cool/#/docs/tank
@@ -175,6 +175,40 @@ function clearRay(game, x, y, dx, dy, samples) {
     if (solid(game, nx, ny) || (px !== nx && py !== ny && solid(game, nx, py) && solid(game, px, ny))) return (i - 1) / 2;
   }
   return samples / 2;
+}
+
+function advancePossibleReflection(game, s) {
+  let [dx, dy] = DIRS8[s.dir];
+  const x = s.x + dx / 2, y = s.y + dy / 2;
+  const px = Math.floor(s.x + dx * 1e-7), py = Math.floor(s.y + dy * 1e-7);
+  const nx = Math.floor(x + dx * 1e-7), ny = Math.floor(y + dy * 1e-7);
+  const sx = solid(game, nx, py), sy = solid(game, px, ny);
+  const corner = px !== nx && py !== ny && sx && sy;
+  if (solid(game, nx, ny) || corner) {
+    // At a blocked diagonal corner, either steel flank reflects both axes.
+    const steel = game.tile(nx, ny) === 's' ||
+      (corner && !solid(game, nx, ny) &&
+       (game.tile(nx, py) === 's' || game.tile(px, ny) === 's'));
+    if (!steel || !dx || !dy || s.bounces >= 1) return false;
+    if (sx && !sy) dx = -dx;
+    else if (sy && !sx) dy = -dy;
+    else { dx = -dx; dy = -dy; }
+    s.dir = DIRS8.findIndex(d => d[0] === dx && d[1] === dy);
+    s.bounces++;
+  }
+  s.x = x; s.y = y;
+  return true;
+}
+
+// Previous bounce counts and future contacts are not observable here. A single
+// further steel reflection is a possible route hazard, never certain damage.
+function possibleReflectionPath(game, shell) {
+  const future = {...shell, bounces: 0}, points = [null];
+  for (let i = 1; i <= 6; i++) {
+    if (!advancePossibleReflection(game, future)) break;
+    points.push(future.bounces ? [future.x, future.y] : null);
+  }
+  return future.bounces ? points : [];
 }
 
 function shellRays(me, game) {
@@ -461,6 +495,25 @@ function imminentCrossfire(me, game, rivals, dir) {
   return false;
 }
 
+// At one HP, a visible diagonal shell may reflect into the selected path
+// before another decision. Bound this precaution to one reflection and the
+// next three ticks; unknown bounce history never becomes certain damage.
+function imminentReflectedShell(me, game, dir) {
+  if (me.hp !== 1 || me.effects?.spawn_guard) return false;
+  const points = motion(me, dir);
+  for (const shell of game.shells) {
+    if (shell.owner === me.seat || shell.dir % 2 === 0) continue;
+    const reflected = possibleReflectionPath(game, shell);
+    for (let half = 1; half < reflected.length && half <= 6; half++) {
+      const p = reflected[half];
+      if (!p) continue;
+      const [x, y] = points[half + half % 2];
+      if ((x - p[0]) ** 2 + (y - p[1]) ** 2 < 0.25) return true;
+    }
+  }
+  return false;
+}
+
 function risk(me, dir, shells, rays, blasts, response = []) {
   const points = motion(me, dir), hits = [];
   for (const s of shells) {
@@ -597,7 +650,8 @@ function onIdle(me, rivals, game, avoidCommitted = false) {
         ((best.hpLoss > 0 && best.firstHit <= 4) ||
          (me.hp <= 2 && nearest && nearest.range <= 3 && best.exposure > 0.85) ||
          (me.hp === 1 && imminentReaction(me, game, rivals, dir)) ||
-         imminentCrossfire(me, game, rivals, dir))) {
+         imminentCrossfire(me, game, rivals, dir) ||
+         imminentReflectedShell(me, game, dir))) {
       me.useSkill();
       shielding = true;
     }
