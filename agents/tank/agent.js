@@ -2,7 +2,7 @@
  * 方法类别: 规则与状态机
  * 核心思路: 争夺星核和补给前，比较短距离移动中的炮弹、爆炸和受瞄准风险。
  * 数据与训练: 只使用比赛提供的观察；没有训练参数。
- * 本版改动: 对手沿已开始移动的当前炮线可能在第三拍接触时先重新观察，保留原炮组。
+ * 本版改动: 保留提前观察，在火炮最后冷却拍准备次拍射击，仅评估仍在完成移动的一血目标。
 END */
 // Based on the official Controller example for AGX tank rsi-tank-3.1.
 // https://agx.cool/#/docs/tank
@@ -1019,6 +1019,33 @@ const TankKit = (() => {
   }
   return {step, dirTo, tile};
 })();
+// Both gun commands finish before the committed body becomes available.
+// The first short contact must be a one-HP target still in its observed move.
+function queueCooldownFinisher(me, rivals, game, out) {
+  if (me.fireCd !== 1 || me.ammo < 1 || me.effects?.boost ||
+      committedMove(me).remaining !== 2 || out.commands.length > 14 ||
+      out.commands.some(c => !['turn', 'go', 'wait'].includes(c.type))) return;
+  const [x, y] = muzzleAt(me, committedMove(me), 1), [dx, dy] = DIRS8[me.turret];
+  const reach = clearRay(game, x, y, dx, dy, 2);
+  for (let half = 1; half <= 2 * reach; half++) {
+    const sx = x + dx * half / 2, sy = y + dy * half / 2;
+    const contacts = rivals.filter(r => {
+      const p = targetAt(r, committedMove(r, true), 2);
+      return (p[0] - sx) ** 2 + (p[1] - sy) ** 2 < 0.25;
+    });
+    if (!contacts.length) continue;
+    const r = contacts[0], move = committedMove(r, true);
+    if (contacts.length !== 1 || r.hp !== 1 || move.remaining !== 2 ||
+        r.effects?.boost || r.effects?.shield || (r.effects?.spawn_guard || 0) >= 2) return;
+    const others = game.scoreboard.filter(p => p.seat !== me.seat && p.lives > 0);
+    if (others.length === 1 && others[0].seat === r.seat && others[0].lives === 1 &&
+        me.score + 3 < Math.max(...game.scoreboard.filter(p => p.seat !== me.seat)
+          .map(p => p.score - (p.seat === r.seat ? 2 : 0)))) return;
+    out.commands.unshift({type: 'aim', dir: me.turret}, {type: 'fire'});
+    return;
+  }
+}
+
 function act(o) {
   let context;
   const out = TankKit.step(o, (...args) => {
@@ -1029,6 +1056,7 @@ function act(o) {
   queueNextTickShield(context[0], context[1], context[2], out);
   evadeOwnShell(context[0], context[1], context[2], out);
   refreshBeforeAlignedThirdTick(context[0], context[1], context[2], out);
+  queueCooldownFinisher(context[0], context[1], context[2], out);
   recordPossibleOwnShots(context[0], context[2], out);
   return out;
 }
