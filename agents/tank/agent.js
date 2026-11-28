@@ -2,7 +2,7 @@
  * 方法类别: 规则与状态机
  * 核心思路: 争夺星核和补给前，比较短距离移动中的炮弹、爆炸和受瞄准风险。
  * 数据与训练: 只使用比赛提供的观察；没有训练参数。
- * 本版改动: 保留遮挡炸弹记忆，为多个当前炮口本拍可形成的致命夹击提前开盾。
+ * 本版改动: 保留炸弹记忆与即时夹击盾，一血移动尚余两拍时保留炮组并重新观察后再排车身。
 END */
 // Based on the official Controller example for AGX tank rsi-tank-3.1.
 // https://agx.cool/#/docs/tank
@@ -706,5 +706,16 @@ const TankKit = (() => {
   }
   return {step, dirTo, tile};
 })();
-function act(o) { return TankKit.step(o, typeof onIdle === 'function' ? onIdle : null); }
+function act(o) {
+  const out = TankKit.step(o, typeof onIdle === 'function' ? onIdle : null);
+  // A short gun prefix finishes before the current move frees the body.
+  // At one HP, request a fresh view then instead of queueing the next step.
+  if (o.me.hp === 1 && o.me.moving && !o.me.effects?.boost && committedMove(o.me).remaining === 2) {
+    const body = c => c.type === 'go' || c.type === 'turn' || c.type === 'wait';
+    const first = out.commands.findIndex(body);
+    if (first >= 0 && first <= 2 && out.commands.slice(first).every(body))
+      out.commands = out.commands.slice(0, first);
+  }
+  return out;
+}
 // ==== End of official tank driving kit ====

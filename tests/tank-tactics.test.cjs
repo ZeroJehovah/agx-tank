@@ -82,7 +82,7 @@ for (const fixture of interceptFixtures) {
     assert.deepEqual(JSON.parse(JSON.stringify(out.commands.slice(0, 2))),
       [{type: 'aim', dir: fixture.direction}, {type: 'fire'}]);
     assert.equal(types(out).filter(type => type === 'fire').length, 1);
-    assert.deepEqual(types(out).slice(2), ['turn', 'go']);
+    assert.deepEqual(types(out).slice(2), []); // Reconsider the body at move completion.
   });
 }
 
@@ -96,12 +96,12 @@ function committedThreat(me = {}, shells = [[10.5, 9.5, 4, 1]]) {
 
 test('use the free turret tick to intercept before the committed step completes', () => {
   const out = agent()(committedThreat());
-  assert.deepEqual(types(out), ['aim', 'fire', 'go']);
+  assert.deepEqual(types(out), ['aim', 'fire']);
   assert.equal(out.commands[0].dir, 0);
 });
 
 test('retain an aligned interception without adding an aim command', () => {
-  assert.deepEqual(types(agent()(committedThreat({turret: 0}))), ['fire', 'go']);
+  assert.deepEqual(types(agent()(committedThreat({turret: 0}))), ['fire']);
 });
 
 test('do not fire an interception with no ammo or cooldown beyond the next tick', () => {
@@ -147,7 +147,7 @@ const cooldownInterceptFixtures = JSON.parse(fs.readFileSync(
 for (const fixture of cooldownInterceptFixtures) {
   test(`aim before cooldown ends to intercept at ${fixture.job.slice(0, 8)}:${fixture.tick}`, () => {
     const out = agent()(structuredClone(fixture.observation));
-    assert.deepEqual(JSON.parse(JSON.stringify(out.commands)), fixture.expected);
+    assert.deepEqual(JSON.parse(JSON.stringify(out.commands)), fixture.refreshExpected || fixture.expected);
   });
 }
 
@@ -155,13 +155,14 @@ test('use the final cooldown tick for aiming with one or two movement ticks left
   for (const y of [10.8333, 11.1667]) {
     const out = agent()(committedThreat({y, fireCd: 1}));
     assert.deepEqual(JSON.parse(JSON.stringify(out.commands)),
-      [{type: 'aim', dir: 0}, {type: 'fire'}, {type: 'go'}]);
+      y === 10.8333 ? [{type: 'aim', dir: 0}, {type: 'fire'}] :
+        [{type: 'aim', dir: 0}, {type: 'fire'}, {type: 'go'}]);
   }
 });
 
 test('a cooling aligned gun cannot fire on the current tick', () => {
   const out = agent()(committedThreat({turret: 0, fireCd: 1}));
-  assert.deepEqual(types(out), ['go']);
+  assert.deepEqual(types(out), []);
 });
 
 test('cooldown aiming does not delay departure from a stationary position', () => {
@@ -182,11 +183,10 @@ test('cooldown aiming still excludes own shells and prefers a ready shield', () 
 });
 
 test('intercept a visible shell that catches the selected next step', () => {
-  // The tank completes this step on tick 2 and starts its queued go on tick 3.
-  // The incoming shell reaches that step on tick 3; aim and fire fit in ticks
-  // 1 and 2, producing a clash at tick 2 before tank contact.
+  // Preserve the interception chosen for the original next step, then request
+  // another observation when the current move completes.
   const out = agent()(committedThreat({}, [[10.5, 8.5, 4, 1]]));
-  assert.deepEqual(types(out), ['aim', 'fire', 'go']);
+  assert.deepEqual(types(out), ['aim', 'fire']);
   assert.equal(out.commands[0].dir, 0);
 });
 
@@ -195,8 +195,8 @@ const plannedPathFixtures = JSON.parse(fs.readFileSync(
 for (const fixture of plannedPathFixtures) {
   test(`check the queued-path interception at ${fixture.job.slice(0, 8)}:${fixture.tick}`, () => {
     const out = agent()(structuredClone(fixture.observation));
-    const expected = fixture.direction === null ? fixture.body :
-      [{type: 'aim', dir: fixture.direction}, {type: 'fire'}, ...fixture.body];
+    const expected = fixture.refreshExpected || (fixture.direction === null ? fixture.body :
+      [{type: 'aim', dir: fixture.direction}, {type: 'fire'}, ...fixture.body]);
     assert.deepEqual(JSON.parse(JSON.stringify(out.commands)), expected);
   });
 }
@@ -231,7 +231,7 @@ test('a rival committed to the current-tick contact can consume the shell', () =
   const o = structuredClone(fixture.observation);
   Object.assign(o.rivals.find(r => r.seat === 3),
     {x: 9.1667, hull: 1, moving: true});
-  assert.deepEqual(JSON.parse(JSON.stringify(agent()(o).commands)), fixture.body);
+  assert.deepEqual(JSON.parse(JSON.stringify(agent()(o).commands)), []);
 });
 
 test('a rival already moving away cannot be treated as a certain blocker', () => {

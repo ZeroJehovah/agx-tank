@@ -692,6 +692,15 @@
       {
         "type": "go"
       }
+    ],
+    "refreshExpected": [
+      {
+        "type": "aim",
+        "dir": 7
+      },
+      {
+        "type": "fire"
+      }
     ]
   },
   {
