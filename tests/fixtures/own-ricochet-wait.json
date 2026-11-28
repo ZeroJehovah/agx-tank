@@ -1,0 +1,133 @@
+{
+  "job": "26b92a0d-687b-4008-87c4-297f1cf6bbdd",
+  "tick": 1151,
+  "observation": {
+    "tick": 1151,
+    "first": false,
+    "size": 21,
+    "center": [
+      10.5,
+      10.5
+    ],
+    "me": {
+      "seat": 3,
+      "x": 11.5,
+      "y": 9.5,
+      "cell": [
+        11,
+        9
+      ],
+      "moving": false,
+      "hull": 0,
+      "turret": 5,
+      "hp": 3,
+      "ammo": 4,
+      "fireCd": 0,
+      "reload": 0,
+      "skill": "shield",
+      "skillCd": 0,
+      "effects": {},
+      "shieldHp": 0,
+      "pierce": false,
+      "bombCd": 0,
+      "bombActive": false,
+      "lives": 1,
+      "score": 15,
+      "kills": 1,
+      "deaths": 2,
+      "stars": 5
+    },
+    "rivals": [],
+    "board": [
+      [
+        0,
+        27,
+        2,
+        1
+      ],
+      [
+        1,
+        24,
+        1,
+        1
+      ],
+      [
+        2,
+        10,
+        0,
+        0
+      ],
+      [
+        3,
+        15,
+        1,
+        1
+      ]
+    ],
+    "shells": [
+      [
+        10.5,
+        11.5,
+        1,
+        3
+      ]
+    ],
+    "pickups": [
+      [
+        "ammo",
+        14.5,
+        14.5
+      ],
+      [
+        "ammo",
+        2.5,
+        3.5
+      ],
+      [
+        "ammo",
+        17.5,
+        2.5
+      ],
+      [
+        "ammo",
+        18.5,
+        17.5
+      ],
+      [
+        "ammo",
+        3.5,
+        18.5
+      ],
+      [
+        "star",
+        10.5,
+        10.5
+      ]
+    ],
+    "bombs": [],
+    "events": [],
+    "map": [
+      "sssssssssssssssssssss",
+      "s....b.g.g.bg.......s",
+      "s....bw...b...b.s...s",
+      "s...gg...g..b..b....s",
+      "s.s.s...b..bg.m.sg..s",
+      "s..b.g..bb.....g.gbbs",
+      "s.b.m......g......w.s",
+      "s..........g.......gs",
+      "sg.bg....ss....bb...s",
+      "sb..b.gg....s..b.g.gs",
+      "s.b.....s...s.....b.s",
+      "sg.g.b..s....gg....bs",
+      "s...bbm...ss....gb.gs",
+      "sg...m.m.g..........s",
+      "s.w......g..m...m.b.s",
+      "sbbg.g.....bbm.g.b..s",
+      "s..gs.m.gb..b...s.s.s",
+      "s....b..b..g...gg...s",
+      "s...s.b...b...wb....s",
+      "s.......gb.g.g.b....s",
+      "sssssssssssssssssssss"
+    ]
+  }
+}
