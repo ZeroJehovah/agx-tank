@@ -1,0 +1,151 @@
+{
+  "construction": "0205:291 legal cached map; move visible rival 1 east into the selected north destination [13,12]. Its existing movement is distinct from the incoming eastbound shell at y=13.5.",
+  "observation": {
+    "tick": 291,
+    "first": false,
+    "size": 21,
+    "center": [
+      10.5,
+      10.5
+    ],
+    "me": {
+      "seat": 2,
+      "x": 14.1667,
+      "y": 13.5,
+      "cell": [
+        13,
+        13
+      ],
+      "moving": true,
+      "hull": 3,
+      "turret": 0,
+      "hp": 2,
+      "ammo": 3,
+      "fireCd": 0,
+      "reload": 3,
+      "skill": "shield",
+      "skillCd": 15,
+      "effects": {},
+      "shieldHp": 0,
+      "pierce": false,
+      "bombCd": 0,
+      "bombActive": false,
+      "lives": 2,
+      "score": 4,
+      "kills": 0,
+      "deaths": 1,
+      "stars": 0
+    },
+    "rivals": [
+      {
+        "seat": 0,
+        "x": 8.5,
+        "y": 13.5,
+        "cell": [
+          8,
+          13
+        ],
+        "moving": false,
+        "hull": 3,
+        "turret": 2,
+        "hp": 2,
+        "effects": {}
+      },
+      {
+        "seat": 1,
+        "x": 12.8333,
+        "y": 12.5,
+        "cell": [
+          12,
+          12
+        ],
+        "moving": true,
+        "hull": 1,
+        "turret": 0,
+        "hp": 3,
+        "effects": {}
+      }
+    ],
+    "board": [
+      [
+        0,
+        12,
+        3,
+        1
+      ],
+      [
+        1,
+        6,
+        2,
+        1
+      ],
+      [
+        2,
+        4,
+        2,
+        1
+      ],
+      [
+        3,
+        14,
+        3,
+        1
+      ]
+    ],
+    "shells": [
+      [
+        10.5,
+        13.5,
+        2,
+        0
+      ]
+    ],
+    "pickups": [
+      [
+        "ammo",
+        13.5,
+        12.5
+      ],
+      [
+        "repair",
+        8.5,
+        5.5
+      ],
+      [
+        "repair",
+        12.5,
+        15.5
+      ],
+      [
+        "repair",
+        5.5,
+        12.5
+      ]
+    ],
+    "bombs": [],
+    "events": [],
+    "map": [
+      "sssssssssssssssssssss",
+      "s....b..s..sg.ggs...s",
+      "s.....wgw...mgb.g...s",
+      "s...bggg..gswb.b....s",
+      "ssg.gbb...m....bgb..s",
+      "sg.bbs.b..bgs..sbg.bs",
+      "sgb...gb.g.g..g.bgw.s",
+      "s.gb...........b.gg.s",
+      "sgmw.s...m.b......wss",
+      "ss.s.gg.b...m.g.....s",
+      "s..gm..........bmg..s",
+      "s.....g.m...b.gg.s.ss",
+      "ssw......b.m...s.wmgs",
+      "s.gg.bb..........bg.s",
+      "s.wgb.g..g.g.bg...bgs",
+      "sb.gbs..sgb..b.sbb.gs",
+      "s..bgb....m...bbg.gss",
+      "s....b.bwsg..gggb...s",
+      "s...g.bgm...wgw.....s",
+      "s...sgg.gs..s..b....s",
+      "sssssssssssssssssssss"
+    ]
+  }
+}
