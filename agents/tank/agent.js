@@ -2,7 +2,7 @@
  * 方法类别: 规则与状态机
  * 核心思路: 争夺星核和补给前，比较短距离移动中的炮弹、爆炸和受瞄准风险。
  * 数据与训练: 只使用比赛提供的观察；没有训练参数。
- * 本版改动: 保留移动转炮拦截，仅当下一步驶入可见对手已开始移动的目的格时重新选路。
+ * 本版改动: 保留目的格避让，按已见炸弹的固定位置与引信记住短时遮挡中的爆炸范围。
 END */
 // Based on the official Controller example for AGX tank rsi-tank-3.1.
 // https://agx.cool/#/docs/tank
@@ -110,6 +110,24 @@ function attackOptions(me, game, rivals, prefix = 0) {
     }
   }
   return {best, aimed};
+}
+
+const bombMemory = new Map();
+let bombMemoryTick = -1;
+function rememberBombs(game) {
+  if (game.tick < bombMemoryTick) bombMemory.clear();
+  bombMemoryTick = game.tick;
+  for (const [id, bomb] of bombMemory) {
+    if (bomb.expires < game.tick) bombMemory.delete(id);
+  }
+  for (const bomb of game.bombs) {
+    const id = bomb.owner + ':' + key(bomb.x, bomb.y);
+    bombMemory.set(id, {...bomb, expires: game.tick + bomb.fuse - 1});
+  }
+  // Bombs stay in place. Visibility loss does not stop their observed fuse.
+  game.bombs = Array.from(bombMemory.values(), bomb => ({
+    x: bomb.x, y: bomb.y, owner: bomb.owner, fuse: bomb.expires - game.tick + 1,
+  }));
 }
 
 function blastZones(game) {
@@ -503,6 +521,7 @@ function strategicPlan(me, game, nearest, shots, occupied, blast) {
 }
 
 function onIdle(me, rivals, game, avoidCommitted = false) {
+  rememberBombs(game);
   const occupied = new Set(), committedDestinations = new Set();
   let nearest = null;
   for (const r of rivals) {
