@@ -203,7 +203,8 @@ def main():
         raise RuntimeError("Insufficient verified ranked matches for the expected baseline")
 
     result = release.publish(args.baseline_version, baseline_digest, source, digest, notes)
-    receipt = {"status": "published", "commit": commit, "source_sha256": digest, **result}
+    receipt_status = "already_active" if result.get("already_active") else "published"
+    receipt = {"status": receipt_status, "commit": commit, "source_sha256": digest, **result}
     record(receipt, digest)
     final = release.current()
     if final["number"] != result["version"]["number"] or release.frozen_source(final["number"]) != source:
