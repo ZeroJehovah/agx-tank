@@ -1,0 +1,172 @@
+{
+  "job": "0e883dbc-6ac0-4af7-abff-2494cdfc0f04",
+  "seat": 2,
+  "tick": 672,
+  "rules": "rsi-tank-3.1",
+  "parent_commit": "32f1f81dd0bac63432931053014e4bf2deeb9862",
+  "production_commit": "975ea6d55b3b5712fe8feef25e6ea8920c66c47f",
+  "observation": {
+    "tick": 672,
+    "first": false,
+    "size": 21,
+    "center": [
+      10.5,
+      10.5
+    ],
+    "me": {
+      "seat": 2,
+      "x": 10.5,
+      "y": 9.1667,
+      "cell": [
+        10,
+        8
+      ],
+      "moving": true,
+      "hull": 0,
+      "turret": 7,
+      "hp": 3,
+      "ammo": 2,
+      "fireCd": 0,
+      "reload": 8,
+      "skill": "shield",
+      "skillCd": 90,
+      "effects": {},
+      "shieldHp": 0,
+      "pierce": false,
+      "bombCd": 0,
+      "bombActive": false,
+      "lives": 1,
+      "score": 15,
+      "kills": 3,
+      "deaths": 2,
+      "stars": 2
+    },
+    "rivals": [],
+    "board": [
+      [
+        0,
+        10,
+        0,
+        0
+      ],
+      [
+        1,
+        19,
+        0,
+        0
+      ],
+      [
+        2,
+        15,
+        1,
+        1
+      ],
+      [
+        3,
+        16,
+        1,
+        1
+      ]
+    ],
+    "shells": [
+      [
+        11.5,
+        9.5,
+        3,
+        2
+      ]
+    ],
+    "pickups": [
+      [
+        "ammo",
+        5.5,
+        5.5
+      ],
+      [
+        "ammo",
+        15.5,
+        5.5
+      ],
+      [
+        "ammo",
+        15.5,
+        15.5
+      ],
+      [
+        "ammo",
+        5.5,
+        15.5
+      ],
+      [
+        "repair",
+        8.5,
+        1.5
+      ],
+      [
+        "repair",
+        19.5,
+        8.5
+      ],
+      [
+        "repair",
+        1.5,
+        12.5
+      ]
+    ],
+    "bombs": [],
+    "events": [],
+    "map": [
+      "sssssssssssssssssssss",
+      "s........b..bs.gb...s",
+      "s...gb.mbg.swgs.....s",
+      "s....bgm.sm.w.......s",
+      "sb..s..b.sbg...bs.g.s",
+      "sg..b.bs.s...b...bb.s",
+      "s.s...b.g.s...b..g..s",
+      "ssg..b.....s...sbmm.s",
+      "sbww.....b....g...b.s",
+      "s.s.g..s.......sssgbs",
+      "s..mb.s.......s.bm..s",
+      "sbgsss.......s..g.s.s",
+      "s.b...g....b.....wwbs",
+      "s.mmbs...s.....b..gss",
+      "s..g.bb...s.g.b...s.s",
+      "s.bb...b...s.sb.b..gs",
+      "s.g.sb...gbs.b..s..bs",
+      "s.......w.ms.mgb....s",
+      "s.....sgws.g.m.bg...s",
+      "s...bg.s...b........s",
+      "sssssssssssssssssssss"
+    ]
+  },
+  "recorded": {
+    "commands": [
+      {
+        "type": "turn",
+        "side": "right"
+      },
+      {
+        "type": "go"
+      }
+    ],
+    "speech": []
+  },
+  "parent": {
+    "commands": [
+      {
+        "type": "wait"
+      }
+    ],
+    "speech": []
+  },
+  "expected": {
+    "commands": [
+      {
+        "type": "go"
+      }
+    ],
+    "speech": []
+  },
+  "evidence": "data/runs/wait-next-callback-case-audit-2350.json",
+  "limitation": "Legal observation and remembered map. Full-history screen separately reproduces all original actions. Public future events are audit labels only; projected movement has not executed."
+}

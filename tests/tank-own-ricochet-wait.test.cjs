@@ -37,8 +37,13 @@ test('protection lasting beyond the next callback keeps the original objective',
   assert.deepEqual(act(guard).commands,original);
 });
 
-test('a reflection beyond the two-tick waiting interval can still be reconsidered later',()=>{
+test('leave before a reflected contact on the next callback first escape tick',()=>{
   const o=input();o.shells[0][0]-=1;o.shells[0][1]+=1;
+  assert.deepEqual(act(o).commands,[{type:'go'}]);
+});
+
+test('a reflection beyond the next callback escape tick can be reconsidered later',()=>{
+  const o=input();o.shells[0][0]-=3;o.shells[0][1]+=3;
   assert.deepEqual(act(o).commands,[{type:'wait'}]);
 });
 

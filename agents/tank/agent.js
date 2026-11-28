@@ -2,7 +2,7 @@
  * 方法类别: 规则与状态机
  * 核心思路: 争夺星核和补给前，比较短距离移动中的炮弹、爆炸和受瞄准风险。
  * 数据与训练: 只使用比赛提供的观察；没有训练参数。
- * 本版改动: 保留原炮组与护盾，在无保护的自身来弹接触窗口选择无已知接触的下一步。
+ * 本版改动: 自身反弹预警覆盖等待后首次逃离，按整拍核对出生保护与护盾期限。
 END */
 // Based on the official Controller example for AGX tank rsi-tank-3.1.
 // https://agx.cool/#/docs/tank
@@ -643,12 +643,14 @@ function risk(me, dir, shells, rays, blasts, response = [], strictShells = false
   const reflected = shells.filter(s => s.ricochet.length && !directThreats.has(s));
   if (reflected.length) {
     const future = motion(me, dir, 8), own = committedMove(me);
-    // Even an idle wait cannot be reconsidered before the next two-tick callback.
-    const limit = Math.min(8, Math.max(2, own.remaining + (dir === null ? 1 : turns(me.hull, dir) + 4)));
+    // A wait allows another callback max(2, remaining + 1) ticks later. Include that
+    // callback's first movement tick, when a centered contact is still too close.
+    const waitLimit = Math.max(2, own.remaining + 1) + 1;
+    const limit = Math.min(8, dir === null ? waitLimit : own.remaining + turns(me.hull, dir) + 4);
     for (const s of reflected) {
       for (let i = 1; i < s.ricochet.length && i <= 2 * limit; i++) {
-        const t = i / 2, p = s.ricochet[i];
-        if (!p || t < guard || (t < shield && shieldHp > 0)) continue;
+        const t = Math.ceil(i / 2), p = s.ricochet[i];
+        if (!p || t <= guard || (t <= shield && shieldHp > 0)) continue;
         const [x, y] = future[i + i % 2];
         if ((x - p[0]) ** 2 + (y - p[1]) ** 2 < 0.25) {
           ricochetRisk = 2.5;
