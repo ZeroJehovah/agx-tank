@@ -2,7 +2,7 @@
  * 方法类别: 规则与状态机
  * 核心思路: 争夺星核和补给前，比较短距离移动中的炮弹、爆炸和受瞄准风险。
  * 数据与训练: 只使用比赛提供的观察；没有训练参数。
- * 本版改动: 保留遮挡炸弹记忆，为多个当前炮口本拍可形成的致命夹击提前开盾。
+ * 本版改动: 一血普通移动时，仅为下拍可接触仍在移动对手的已瞄准炮线延后射击。
 END */
 // Based on the official Controller example for AGX tank rsi-tank-3.1.
 // https://agx.cool/#/docs/tank
@@ -706,5 +706,35 @@ const TankKit = (() => {
   }
   return {step, dirTo, tile};
 })();
-function act(o) { return TankKit.step(o, typeof onIdle === 'function' ? onIdle : null); }
+// The rival must still be completing its observed move at the firing tick.
+// Do not assume where it moves after that step, or that a new shot will hit.
+function committedDelayedContact(me, game, rivals) {
+  const own = committedMove(me), [x, y] = muzzleAt(me, own, 1);
+  const [dx, dy] = DIRS8[me.turret];
+  const reach = 2 * clearRay(game, x, y, dx, dy, 2);
+  for (const r of rivals) {
+    const move = committedMove(r, true);
+    if (!r.moving || move.remaining < 2 || (r.effects?.spawn_guard || 0) >= 2) continue;
+    const [rx, ry] = targetAt(r, move, 2);
+    for (let half = 1; half <= reach; half++) {
+      const error = (x + dx * half / 2 - rx) ** 2 + (y + dy * half / 2 - ry) ** 2;
+      if (error <= SHOT_CONTACT_RADIUS2) return true;
+    }
+  }
+  return false;
+}
+function act(o) {
+  let context;
+  const out = TankKit.step(o, (...args) => { context = args; onIdle(...args); });
+  const [me, rivals, game] = context;
+  // An aim followed by fire fits before the next body command of an existing
+  // ordinary move. Delaying can open a lane from the next completed cell.
+  if (me.hp !== 1 || !me.moving || me.effects?.boost ||
+      !out.commands.length || !out.commands.every(c => ['turn', 'go', 'wait'].includes(c.type)) ||
+      committedMove(me).remaining < 1 || blastZones(game).union.has(key(...me.cell))) return out;
+  if (!attackOptions(me, game, rivals).aimed && attackOptions(me, game, rivals, 1).aimed &&
+      committedDelayedContact(me, game, rivals))
+    out.commands.unshift({type: 'aim', dir: me.turret}, {type: 'fire'});
+  return out;
+}
 // ==== End of official tank driving kit ====
