@@ -2,7 +2,7 @@
  * 方法类别: 规则与状态机
  * 核心思路: 争夺星核和补给前，比较短距离移动中的炮弹、爆炸和受瞄准风险。
  * 数据与训练: 只使用比赛提供的观察；没有训练参数。
- * 本版改动: 保留原炮组和车身时序，一血时在盾冷却最后一拍排入下一拍可用的保护。
+ * 本版改动: 保留原炮组与护盾，在无保护的自身来弹接触窗口选择无已知接触的下一步。
 END */
 // Based on the official Controller example for AGX tank rsi-tank-3.1.
 // https://agx.cool/#/docs/tank
@@ -592,14 +592,23 @@ function ownEscapeRisk(me, dir, shells, directThreats) {
   return 0;
 }
 
-function risk(me, dir, shells, rays, blasts, response = []) {
+function risk(me, dir, shells, rays, blasts, response = [], strictShells = false) {
   const points = motion(me, dir), hits = [], directThreats = new Set();
+  const fx = me.effects || {}, guard = fx.spawn_guard || 0, shield = fx.shield || 0;
+  let nearMisses = 0;
   for (const s of shells) {
-    for (let i = 0; i <= s.samples; i++) {
-      const [x, y] = points[i];
+    let near = false, hit = false;
+    for (let i = strictShells ? 1 : 0; i <= s.samples; i++) {
+      const [x, y] = points[strictShells ? i + i % 2 : i];
       const dx = x - (s.x + s.dx * i / 2), dy = y - (s.y + s.dy * i / 2);
-      if (dx * dx + dy * dy <= 0.31) { hits.push([i / 2, 1]); directThreats.add(s); break; }
+      const distance2 = dx * dx + dy * dy;
+      if (strictShells ? distance2 < 0.25 : distance2 <= 0.31) {
+        hits.push([i / 2, 1]); directThreats.add(s); hit = true; break;
+      }
+      const t = Math.ceil(i / 2);
+      if (strictShells && distance2 <= 0.31 && t > guard && !(t <= shield && me.shieldHp > 0)) near = true;
     }
+    if (near && !hit) nearMisses++;
   }
   for (const b of blasts.bombs) {
     if (b.fuse < 1 || b.fuse > LOOK_TICKS) continue;
@@ -608,7 +617,6 @@ function risk(me, dir, shells, rays, blasts, response = []) {
     const [x, y] = points[t * 2];
     if (b.cells.has(key(Math.floor(x), Math.floor(y)))) hits.push([t, 2]);
   }
-  const fx = me.effects || {}, guard = fx.spawn_guard || 0, shield = fx.shield || 0;
   let hpLoss = 0, shieldHp = me.shieldHp || 0, shieldLoss = 0, firstHit = Infinity;
   hits.sort((a, b) => a[0] - b[0]);
   for (const [t, power] of hits) {
@@ -652,7 +660,8 @@ function risk(me, dir, shells, rays, blasts, response = []) {
   }
   const healthWeight = me.hp <= 1 ? 2.4 : me.hp === 2 ? 1.45 : 0.85;
   return {
-    cost: hpLoss * 5 + shieldLoss * 0.25 + (hpLoss >= me.hp ? 5 : 0) + exposure * healthWeight + responseRisk +
+    cost: hpLoss * 5 + shieldLoss * 0.25 + (hpLoss >= me.hp ? 5 : 0) +
+      (exposure + nearMisses * 0.25) * healthWeight + responseRisk +
       Math.max(ricochetRisk, ownEscapeRisk(me, dir, shells, directThreats)),
     hpLoss, firstHit, exposure,
   };
@@ -792,6 +801,59 @@ function onIdle(me, rivals, game, avoidCommitted = false) {
   else me.wait();
 }
 
+// Reconsider an unprotected own-shell contact after the original packet has
+// been built. Its gun prefix stays at the same tick; only the next step changes.
+function evadeOwnShell(me, rivals, game, out) {
+  if (me.shieldHp || me.effects?.spawn_guard || me.effects?.boost ||
+      out.commands.some(c => c.type === 'skill')) return;
+  if (!game.shells.some(s => s.owner === me.seat)) return;
+  const isBody = c => ['go', 'turn', 'wait'].includes(c.type);
+  const first = out.commands.findIndex(isBody);
+  if (first < 0 || first > 1 || (first && !['aim', 'fire'].includes(out.commands[0].type))) return;
+  const body = out.commands.slice(first);
+  if (body[body.length - 1].type !== 'go' || body.slice(0, -1).some(c => c.type !== 'turn')) return;
+  let original = me.hull;
+  for (const c of body.slice(0, -1)) original = (original + (c.side === 'right' ? 1 : 3)) % 4;
+  const shells = shellRays(me, game, rivals), points = motion(me, original);
+  const ownContact = shells.some(s => s.owner === me.seat &&
+    Array.from({length: Math.min(8, s.samples)}, (_, i) => i + 1).some(i => {
+      const [x, y] = points[i + i % 2];
+      return (x - s.x - s.dx * i / 2) ** 2 + (y - s.y - s.dy * i / 2) ** 2 < 0.25;
+    }));
+  if (!ownContact) return;
+  const blasts = blastZones(game);
+  if (blasts.union.has(key(...me.cell))) return;
+  const occupied = new Set();
+  for (const r of rivals) {
+    occupied.add(key(...r.cell));
+    if (r.moving) {
+      const move = committedMove(r, true);
+      occupied.add(key(Math.floor(move.cx), Math.floor(move.cy)));
+    }
+  }
+  const rays = aimRays(game, rivals);
+  const response = me.hp === 1 && me.skillCd > 0 ? reactionRays(game, rivals) : [];
+  let best = original, cost = risk(me, original, shells, rays, blasts, response, true).cost;
+  for (let next = 0; next < 4; next++) {
+    if (next === original) continue;
+    const [dx, dy] = DIRS4[next], x = me.cell[0] + dx, y = me.cell[1] + dy;
+    if (!game.passable(x, y) || occupied.has(key(x, y)) || blasts.union.has(key(x, y))) continue;
+    const danger = risk(me, next, shells, rays, blasts, response, true);
+    const score = danger.cost + 0.5 + 0.12 * turns(me.hull, next);
+    if (danger.hpLoss === 0 && score < cost) { best = next; cost = score; }
+  }
+  if (best === original) return;
+  const replacement = [];
+  let hull = me.hull;
+  while (hull !== best) {
+    const side = (best - hull + 4) % 4 === 3 ? 'left' : 'right';
+    replacement.push({type: 'turn', side});
+    hull = (hull + (side === 'right' ? 1 : 3)) % 4;
+  }
+  replacement.push({type: 'go'});
+  out.commands.splice(first, out.commands.length - first, ...replacement);
+}
+
 // Preserve a one-command gun prefix and the original body schedule while
 // preparing a shield for the next tick, when its final cooldown tick ends.
 function queueNextTickShield(me, rivals, game, out) {
@@ -923,6 +985,7 @@ function act(o) {
     onIdle(...args);
   });
   queueNextTickShield(context[0], context[1], context[2], out);
+  evadeOwnShell(context[0], context[1], context[2], out);
   recordPossibleOwnShots(context[0], context[2], out);
   return out;
 }
