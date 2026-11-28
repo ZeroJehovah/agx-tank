@@ -2,7 +2,7 @@
  * 方法类别: 规则与状态机
  * 核心思路: 争夺星核和补给前，比较短距离移动中的炮弹、爆炸和受瞄准风险。
  * 数据与训练: 只使用比赛提供的观察；没有训练参数。
- * 本版改动: 保留遮挡炸弹记忆，为多个当前炮口本拍可形成的致命夹击提前开盾。
+ * 本版改动: 保留即时夹击与炸弹记忆，将自身直线来弹预警延伸到下一步完成后的首个逃离时点。
 END */
 // Based on the official Controller example for AGX tank rsi-tank-3.1.
 // https://agx.cool/#/docs/tank
@@ -147,13 +147,13 @@ function blastZones(game) {
 }
 
 // Half-tick samples preserve the existing move before the next turn/go can start.
-function motion(me, dir) {
+function motion(me, dir, lookTicks = LOOK_TICKS) {
   const cx = me.cell[0] + 0.5, cy = me.cell[1] + 0.5;
   const left = me.moving ? Math.round(3 * Math.hypot(cx - me.x, cy - me.y)) : 0;
   const start = left + (dir === null ? 0 : turns(me.hull, dir));
   const [dx, dy] = dir === null ? [0, 0] : DIRS4[dir];
   const points = [];
-  for (let i = 0; i <= SAMPLES; i++) {
+  for (let i = 0; i <= lookTicks * 2; i++) {
     const tick = i / 2;
     if (tick < left) {
       points.push([me.x + (cx - me.x) * tick / left, me.y + (cy - me.y) * tick / left]);
@@ -184,7 +184,8 @@ function shellRays(me, game) {
     // Our own shell can hit us after ricocheting. Keep it in the damage risk,
     // but retain ownership because only different owners' shells can clash.
     rays.push({x: s.x, y: s.y, dx, dy, owner: s.owner,
-      samples: clearRay(game, s.x, s.y, dx, dy, SAMPLES) * 2});
+      samples: clearRay(game, s.x, s.y, dx, dy, SAMPLES) * 2,
+      ownSamples: s.owner === me.seat ? clearRay(game, s.x, s.y, dx, dy, 16) * 2 : 0});
   }
   return rays;
 }
@@ -461,13 +462,33 @@ function imminentCrossfire(me, game, rivals, dir) {
   return false;
 }
 
+// Extend a visible own straight ray through the selected step's first escape
+// tick. Keep the extra tail as a route preference, without new shield/fire use.
+function ownEscapeRisk(me, dir, shells, directThreats) {
+  if (dir === null || me.effects?.boost) return 0;
+  const limit = Math.min(8, committedMove(me).remaining + turns(me.hull, dir) + 4);
+  if (limit <= LOOK_TICKS) return 0;
+  const points = motion(me, dir, limit);
+  const guard = me.effects?.spawn_guard || 0, shield = me.effects?.shield || 0;
+  for (const s of shells) {
+    if (s.owner !== me.seat || directThreats.has(s)) continue;
+    for (let i = SAMPLES + 1; i <= Math.min(s.ownSamples, limit * 2); i++) {
+      const t = Math.ceil(i / 2);
+      if (t <= guard || (t <= shield && me.shieldHp > 0)) continue;
+      const [x, y] = points[2 * t];
+      if ((x - s.x - s.dx * i / 2) ** 2 + (y - s.y - s.dy * i / 2) ** 2 < 0.25) return 2.5;
+    }
+  }
+  return 0;
+}
+
 function risk(me, dir, shells, rays, blasts, response = []) {
-  const points = motion(me, dir), hits = [];
+  const points = motion(me, dir), hits = [], directThreats = new Set();
   for (const s of shells) {
     for (let i = 0; i <= s.samples; i++) {
       const [x, y] = points[i];
       const dx = x - (s.x + s.dx * i / 2), dy = y - (s.y + s.dy * i / 2);
-      if (dx * dx + dy * dy <= 0.31) { hits.push([i / 2, 1]); break; }
+      if (dx * dx + dy * dy <= 0.31) { hits.push([i / 2, 1]); directThreats.add(s); break; }
     }
   }
   for (const b of blasts.bombs) {
@@ -500,7 +521,8 @@ function risk(me, dir, shells, rays, blasts, response = []) {
   exposure /= LOOK_TICKS;
   const healthWeight = me.hp <= 1 ? 2.4 : me.hp === 2 ? 1.45 : 0.85;
   return {
-    cost: hpLoss * 5 + shieldLoss * 0.25 + (hpLoss >= me.hp ? 5 : 0) + exposure * healthWeight + responseRisk,
+    cost: hpLoss * 5 + shieldLoss * 0.25 + (hpLoss >= me.hp ? 5 : 0) + exposure * healthWeight + responseRisk +
+      ownEscapeRisk(me, dir, shells, directThreats),
     hpLoss, firstHit, exposure,
   };
 }
