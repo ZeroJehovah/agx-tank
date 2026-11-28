@@ -2,7 +2,7 @@
  * 方法类别: 规则与状态机
  * 核心思路: 争夺星核和补给前，比较短距离移动中的炮弹、爆炸和受瞄准风险。
  * 数据与训练: 只使用比赛提供的观察；没有训练参数。
- * 本版改动: 保留即时夹击与炸弹记忆，按自身炮弹合法观测的反弹计数筛除耗尽反弹次数的路线预警。
+ * 本版改动: 合并自身炮弹反弹历史与直线逃离预警，避免对同一段走位重复计入不确定炮线代价。
 END */
 // Based on the official Controller example for AGX tank rsi-tank-3.1.
 // https://agx.cool/#/docs/tank
@@ -293,6 +293,7 @@ function shellRays(me, game, rivals = []) {
     // but retain ownership because only different owners' shells can clash.
     rays.push({x: s.x, y: s.y, dx, dy, owner: s.owner,
       samples: clearRay(game, s.x, s.y, dx, dy, SAMPLES) * 2,
+      ownSamples: s.owner === me.seat ? clearRay(game, s.x, s.y, dx, dy, 16) * 2 : 0,
       ricochet: s.owner === me.seat && dx && dy ? ownRicochetPath(game, s) : []});
   }
   for (const s of ownShellsCanceledNow(me, rivals, rays)) s.ricochet = [];
@@ -571,6 +572,26 @@ function imminentCrossfire(me, game, rivals, dir) {
   return false;
 }
 
+// Extend a visible own straight ray through the selected step's first escape
+// tick. Keep the extra tail as a route preference, without new shield/fire use.
+function ownEscapeRisk(me, dir, shells, directThreats) {
+  if (dir === null || me.effects?.boost) return 0;
+  const limit = Math.min(8, committedMove(me).remaining + turns(me.hull, dir) + 4);
+  if (limit <= LOOK_TICKS) return 0;
+  const points = motion(me, dir, limit);
+  const guard = me.effects?.spawn_guard || 0, shield = me.effects?.shield || 0;
+  for (const s of shells) {
+    if (s.owner !== me.seat || directThreats.has(s)) continue;
+    for (let i = SAMPLES + 1; i <= Math.min(s.ownSamples, limit * 2); i++) {
+      const t = Math.ceil(i / 2);
+      if (t <= guard || (t <= shield && me.shieldHp > 0)) continue;
+      const [x, y] = points[2 * t];
+      if ((x - s.x - s.dx * i / 2) ** 2 + (y - s.y - s.dy * i / 2) ** 2 < 0.25) return 2.5;
+    }
+  }
+  return 0;
+}
+
 function risk(me, dir, shells, rays, blasts, response = []) {
   const points = motion(me, dir), hits = [], directThreats = new Set();
   for (const s of shells) {
@@ -630,7 +651,8 @@ function risk(me, dir, shells, rays, blasts, response = []) {
   }
   const healthWeight = me.hp <= 1 ? 2.4 : me.hp === 2 ? 1.45 : 0.85;
   return {
-    cost: hpLoss * 5 + shieldLoss * 0.25 + (hpLoss >= me.hp ? 5 : 0) + exposure * healthWeight + responseRisk + ricochetRisk,
+    cost: hpLoss * 5 + shieldLoss * 0.25 + (hpLoss >= me.hp ? 5 : 0) + exposure * healthWeight + responseRisk +
+      Math.max(ricochetRisk, ownEscapeRisk(me, dir, shells, directThreats)),
     hpLoss, firstHit, exposure,
   };
 }
