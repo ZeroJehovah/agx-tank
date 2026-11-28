@@ -33,7 +33,6 @@ test('keep the original single aim and speech while refreshing', () => {
 
 for (const [name, mutate] of [
   ['two HP',o => {o.me.hp=2;}],
-  ['shield cooldown',o => {o.me.skillCd=1;}],
   ['active shield',o => {o.me.shieldHp=1;o.me.effects.shield=5;}],
   ['guard includes the third tick',o => {o.me.effects.spawn_guard=3;}],
   ['one movement tick remains',o => {o.me.x=10.8333;}],
@@ -49,9 +48,17 @@ test('preserve an already queued skill', () => {
   assert.deepEqual(apply(input(),commands).commands,commands);
 });
 
-test('two gun commands already cover the refresh interval', () => {
+test('a cooling shield does not prevent an earlier observation', () => {
+  const o=input();o.me.skillCd=1;
+  assert.deepEqual(apply(o).commands,[]);
+});
+
+test('retain both gun commands while removing the future body suffix', () => {
+  const o=input();
   const commands=[{type:'aim',dir:1},{type:'fire'},{type:'go'}];
-  assert.deepEqual(apply(input(),commands).commands,commands);
+  const out=apply(o,commands);
+  assert.deepEqual(out.commands,commands.slice(0,2));
+  assert.deepEqual(shotAt(o,out),shotAt(o,{commands}));
 });
 
 test('preserve a gun command placed after the body', () => {

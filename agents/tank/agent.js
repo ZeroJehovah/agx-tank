@@ -2,7 +2,7 @@
  * 方法类别: 规则与状态机
  * 核心思路: 争夺星核和补给前，比较短距离移动中的炮弹、爆炸和受瞄准风险。
  * 数据与训练: 只使用比赛提供的观察；没有训练参数。
- * 本版改动: 保留近星推进，仅在当前炮口可能于第三拍接触时延后下一步，保留原炮组。
+ * 本版改动: 对手沿已开始移动的当前炮线可能在第三拍接触时先重新观察，保留原炮组。
 END */
 // Based on the official Controller example for AGX tank rsi-tank-3.1.
 // https://agx.cool/#/docs/tank
@@ -488,12 +488,13 @@ function aimExposure(x, y, t, rays) {
 
 // At one HP, consider a new shot from a visible enemy, not just its current aim.
 // These lanes are a preference, not damage: we don't observe enemy cooldowns.
-function reactionRays(game, rivals, extraStep = true) {
+function reactionRays(game, rivals, extraStep = true, currentTurretOnly = false) {
   const rays = [];
   for (const r of rivals) {
     const move = committedMove(r, true);
     function add(x, y, ready, confidence, lastLaunch = LOOK_TICKS) {
       for (let d = 0; d < 8; d++) {
+        if (currentTurretOnly && d !== r.turret) continue;
         const fireAt = Math.max(ready, d === r.turret ? 1 : 2);
         if (fireAt > lastLaunch) continue;
         const [dx, dy] = DIRS8[d], norm = dx * dx + dy * dy;
@@ -909,38 +910,38 @@ function queueNextTickShield(me, rivals, game, out) {
   else out.commands.unshift({type: 'aim', dir: me.turret}, {type: 'skill'});
 }
 
-// Reobserve before queuing another step when a current enemy turret can
-// meet the committed route on the third tick. Keep any original gun prefix.
+// Reobserve before the next body command when a visible enemy's current
+// turret can meet the route after its committed move. Keep the gun prefix.
 function refreshBeforeAlignedThirdTick(me, rivals, game, out) {
-  if (me.skill !== 'shield' || me.hp !== 1 || me.skillCd !== 0 || me.shieldHp ||
+  if (me.skill !== 'shield' || me.hp !== 1 || me.shieldHp ||
       me.effects?.boost || (me.effects?.spawn_guard || 0) >= 3 ||
-      committedMove(me).remaining !== 2 || out.commands.length > 14 ||
+      committedMove(me).remaining !== 2 ||
       out.commands.some(c => c.type === 'skill')) return;
   const bodyCommand = c => ['turn', 'go', 'wait'].includes(c.type);
   const first = out.commands.findIndex(bodyCommand);
-  if (first < 0 || first > 1 ||
-      (first && !['aim', 'fire', 'bomb'].includes(out.commands[0].type))) return;
+  if (first < 0 || first > 2 ||
+      !out.commands.slice(0, first).every(c => ['aim', 'fire', 'bomb'].includes(c.type))) return;
   const body = out.commands.slice(first);
   if (body[body.length - 1].type !== 'go' ||
       body.slice(0, -1).some(c => c.type !== 'turn')) return;
   let dir = me.hull;
   for (const c of body.slice(0, -1)) dir = (dir + (c.side === 'right' ? 1 : 3)) % 4;
   const [x, y] = motion(me, dir)[6];
-  let possible = false;
-  for (const rival of rivals) {
-    const [sx, sy] = muzzleAt(rival, committedMove(rival, true), 0);
-    const [dx, dy] = DIRS8[rival.turret];
-    const halves = 2 * clearRay(game, sx, sy, dx, dy, 6);
-    for (const half of [5, 6]) {
-      if (half > halves) continue;
-      if ((x - sx - dx * half / 2) ** 2 + (y - sy - dy * half / 2) ** 2 < 0.25) {
-        possible = true; break;
+  // Old and completed muzzle cells have different legal launch intervals.
+  // No hypothetical turret turn or extra enemy body step is added here.
+  for (const ray of reactionRays(game, rivals, false, true)) {
+    for (let launch = ray.fireAt; launch <= Math.min(3, ray.lastLaunch); launch++) {
+      const lastHalf = 2 * (3 - launch + 1);
+      for (const half of [lastHalf - 1, lastHalf]) {
+        if (half > 2 * ray.reach) continue;
+        if ((x - ray.x - ray.dx * half / 2) ** 2 +
+            (y - ray.y - ray.dy * half / 2) ** 2 < 0.25) {
+          out.commands.splice(first);
+          return;
+        }
       }
     }
-    if (possible) break;
   }
-  if (!possible) return;
-  out.commands.splice(first);
 }
 
 // ==== Official tank driving kit (copy at the start or end of a strategy) ====
