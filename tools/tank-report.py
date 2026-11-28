@@ -24,8 +24,10 @@ def fetch(client, endpoint, token=None, pending=False, media="application/json")
         delay = retry_after(res.headers.get("Retry-After"), 2 ** attempt)
         res.close()
         transient = code in (429, 502, 503, 504) or (pending and code == 202)
-        if not transient or delay > 30 or attempt == 3:
+        if not transient or delay > 60 or attempt == 3:
             raise RuntimeError(f"AGX HTTP {code} for {endpoint}" + (f"; retry after {delay:.0f}s" if transient else ""))
+        print(json.dumps({"status": "retry_pending", "endpoint": endpoint,
+                          "http_status": code, "retry_after_seconds": delay}), file=sys.stderr, flush=True)
         time.sleep(delay)
 
 
@@ -165,10 +167,10 @@ def game_summary(trace):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--sync", type=int, default=0, metavar="N", help="fetch up to N recent ranked matches (1–24)")
+    parser.add_argument("--sync", type=int, default=0, metavar="N", help="fetch up to N recent ranked matches (1–100)")
     args = parser.parse_args()
-    if not 0 <= args.sync <= 24:
-        parser.error("--sync must be 0–24")
+    if not 0 <= args.sync <= 100:
+        parser.error("--sync must be 0–100")
     if args.sync:
         synchronize(args.sync)
     matches = [game_summary(p) for p in sorted((DATA / "traces").glob("*.jsonl"))]
