@@ -2,7 +2,7 @@
  * 方法类别: 规则与状态机
  * 核心思路: 争夺星核和补给前，比较短距离移动中的炮弹、爆炸和受瞄准风险。
  * 数据与训练: 只使用比赛提供的观察；没有训练参数。
- * 本版改动: 保留两拍等待时域的自身炮线避让，一血无目标和已知威胁时移向附近中央草丛。
+ * 本版改动: 按已完成格和移动结束时点评估对手当前炮塔方向的暴露风险。
 END */
 // Based on the official Controller example for AGX tank rsi-tank-3.1.
 // https://agx.cool/#/docs/tank
@@ -463,7 +463,15 @@ function aimRays(game, rivals) {
   const rays = [];
   for (const r of rivals) {
     const [dx, dy] = DIRS8[r.turret];
-    const origins = r.moving ? [[r.x, r.y, 0], [r.cell[0] + 0.5, r.cell[1] + 0.5, 2]] : [[r.x, r.y, 0]];
+    let origins = [[r.x, r.y, 0]];
+    if (r.moving) {
+      const move = committedMove(r, true);
+      origins = [[move.cx, move.cy, move.remaining]];
+      if (move.remaining > 1) {
+        const [x, y] = muzzleAt(r, move, 0);
+        origins.unshift([x, y, 0]);
+      }
+    }
     for (const [x, y, delay] of origins) {
       const reach = clearRay(game, x, y, dx, dy, 14);
       if (reach > 0) rays.push({x, y, dx, dy, delay, reach, norm: dx * dx + dy * dy});

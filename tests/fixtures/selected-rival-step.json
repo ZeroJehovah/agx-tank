@@ -5,7 +5,11 @@
     "expected_commands": [
       {
         "type": "turn",
-        "side": "left"
+        "side": "right"
+      },
+      {
+        "type": "turn",
+        "side": "right"
       },
       {
         "type": "go"

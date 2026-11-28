@@ -1,0 +1,718 @@
+[
+  {
+    "job": "095acbd7-d7dd-4f3f-9095-e2d676be5737",
+    "tick": 62,
+    "rival": {
+      "seat": 1,
+      "x": 12.1667,
+      "y": 9.5,
+      "cell": [
+        12,
+        9
+      ],
+      "moving": true,
+      "hull": 3,
+      "turret": 6,
+      "hp": 3,
+      "effects": {
+        "shield": 26
+      }
+    },
+    "map": [
+      "sssssssssssssssssssss",
+      "s...b....mb....m....s",
+      "s......bg.bb........s",
+      "s...bgbbw.mg.bw.....s",
+      "s...b...bbgbb..gbb.bs",
+      "sm..g....s.b.b...g..s",
+      "s..w.....wm.bb...b..s",
+      "s..b.bb.....gm...bb.s",
+      "s...b.bg..bb....bwg.s",
+      "s.bgbb..b.....wsb..ms",
+      "sbbmg.m.b...b.m.gmbbs",
+      "sm..bsw.....b..bbgb.s",
+      "s.gwb....bb..gb.b...s",
+      "s.bb....g....mbb.b..s",
+      "s..b...bb.mw.....w..s",
+      "s..g...b.b.s....g..ms",
+      "sb.bbg..bbgbb...b...s",
+      "s.....wb.gm.wbbgb...s",
+      "s........bb.gb......s",
+      "s....m....bm....b...s",
+      "sssssssssssssssssssss"
+    ],
+    "relative_tick": 1,
+    "expected_muzzle": [
+      12.5,
+      9.5
+    ],
+    "actual_shot": {
+      "frame": 62,
+      "event": {
+        "type": "shot",
+        "seat": 1,
+        "shell_id": 7,
+        "x": 12.5,
+        "y": 9.5,
+        "dir": 6,
+        "kind": "std"
+      }
+    },
+    "phase": "departure"
+  },
+  {
+    "job": "095acbd7-d7dd-4f3f-9095-e2d676be5737",
+    "tick": 65,
+    "rival": {
+      "seat": 3,
+      "x": 10.5,
+      "y": 11.1667,
+      "cell": [
+        10,
+        11
+      ],
+      "moving": true,
+      "hull": 2,
+      "turret": 3,
+      "hp": 3,
+      "effects": {
+        "shield": 11
+      }
+    },
+    "map": [
+      "sssssssssssssssssssss",
+      "s...b....mb....m....s",
+      "s......bg.bb........s",
+      "s...bgbbw.mg.bw.....s",
+      "s...b...bbgbb..gbb.bs",
+      "sm..g....s.b.b...g..s",
+      "s..w.....wm.bb...b..s",
+      "s..b.bb.....gm...bb.s",
+      "s...b.bg..bb....bwg.s",
+      "s.bgbb..b.....wsb..ms",
+      "sbbmg.m.b...b.m.gmbbs",
+      "sm..bsw.....b..bbgb.s",
+      "s.gwb....bb..gb.b...s",
+      "s.bb....g....mbb.b..s",
+      "s..b...bb.mw.....w..s",
+      "s..g...b.b.s....g..ms",
+      "sb.bbg..bbgbb...b...s",
+      "s.....wb.gm.wbbgb...s",
+      "s........bb.gb......s",
+      "s....m....bm....b...s",
+      "sssssssssssssssssssss"
+    ],
+    "relative_tick": 1,
+    "expected_muzzle": [
+      10.5,
+      11.5
+    ],
+    "actual_shot": {
+      "frame": 65,
+      "event": {
+        "type": "shot",
+        "seat": 3,
+        "shell_id": 10,
+        "x": 10.5,
+        "y": 11.5,
+        "dir": 3,
+        "kind": "std"
+      }
+    },
+    "phase": "finishes_now"
+  },
+  {
+    "job": "095acbd7-d7dd-4f3f-9095-e2d676be5737",
+    "tick": 235,
+    "rival": {
+      "seat": 3,
+      "x": 7.5,
+      "y": 7.8333,
+      "cell": [
+        7,
+        7
+      ],
+      "moving": true,
+      "hull": 2,
+      "turret": 0,
+      "hp": 1,
+      "effects": {}
+    },
+    "map": [
+      "sssssssssssssssssssss",
+      "s...b....mb....m....s",
+      "s......bg.bb........s",
+      "s...bgbbw.mg.bw.....s",
+      "s...b...bbgbb..gbb.bs",
+      "sm..g....s.b.b...g..s",
+      "s..w.....wm.bb...b..s",
+      "s..b.bb.....gm...bb.s",
+      "s...b.bg..b.....bwg.s",
+      "s.bgbb........wsb..ms",
+      "sbbmg.m.b...b.m.gmbbs",
+      "sm..bsw.....b..bbgb.s",
+      "s.gwb....bb..gb.b...s",
+      "s.bb....g.....bb.b..s",
+      "s..b...bb.mw.....w..s",
+      "s..g...b.b.s....g..ms",
+      "sb.bbg..bbgbb...b...s",
+      "s.....wb.gm.wbbgb...s",
+      "s........bb.gb......s",
+      "s....m....bm....b...s",
+      "sssssssssssssssssssss"
+    ],
+    "relative_tick": 2,
+    "expected_muzzle": [
+      7.5,
+      8.5
+    ],
+    "actual_shot": {
+      "frame": 236,
+      "event": {
+        "type": "shot",
+        "seat": 3,
+        "shell_id": 52,
+        "x": 7.5,
+        "y": 8.5,
+        "dir": 0,
+        "kind": "std"
+      }
+    },
+    "phase": "arrival"
+  },
+  {
+    "job": "095acbd7-d7dd-4f3f-9095-e2d676be5737",
+    "tick": 346,
+    "rival": {
+      "seat": 3,
+      "x": 8.1667,
+      "y": 9.5,
+      "cell": [
+        8,
+        9
+      ],
+      "moving": true,
+      "hull": 1,
+      "turret": 2,
+      "hp": 3,
+      "effects": {}
+    },
+    "map": [
+      "sssssssssssssssssssss",
+      "s...b....mb....m....s",
+      "s......bg.bb........s",
+      "s...bgbbw.mg.bw.....s",
+      "s...b...bbgbb..gbb.bs",
+      "sm..g....s.b.b...g..s",
+      "s..w.....wm.bb...b..s",
+      "s..b.bb.....gm...bb.s",
+      "s...b.bg..b.....bwg.s",
+      "s.bgbb........wsb..ms",
+      "sbbmg.m.b...b.m.gmbbs",
+      "sm..bsw.....b..bbgb.s",
+      "s.gwb....bb..gb.b...s",
+      "s.bb....g.....bb.b..s",
+      "s..b...bb.mw.....w..s",
+      "s..g...b.b.s....g..ms",
+      "sb.bbg..bbgbb...b...s",
+      "s.....wb.gm.wbbgb...s",
+      "s........bb.gb......s",
+      "s....m....bm....b...s",
+      "sssssssssssssssssssss"
+    ],
+    "relative_tick": 1,
+    "expected_muzzle": [
+      8.5,
+      9.5
+    ],
+    "actual_shot": {
+      "frame": 346,
+      "event": {
+        "type": "shot",
+        "seat": 3,
+        "shell_id": 64,
+        "x": 8.5,
+        "y": 9.5,
+        "dir": 2,
+        "kind": "std"
+      }
+    },
+    "phase": "finishes_now"
+  },
+  {
+    "job": "095acbd7-d7dd-4f3f-9095-e2d676be5737",
+    "tick": 908,
+    "rival": {
+      "seat": 2,
+      "x": 10.8333,
+      "y": 9.5,
+      "cell": [
+        10,
+        9
+      ],
+      "moving": true,
+      "hull": 1,
+      "turret": 1,
+      "hp": 3,
+      "effects": {}
+    },
+    "map": [
+      "sssssssssssssssssssss",
+      "s...b....mb....m....s",
+      "s......bg.bb........s",
+      "s....gbbw.mg.bw.....s",
+      "s...b...bbgbb..g...bs",
+      "sm..g....s.b.b...g..s",
+      "s..w.....wm.bb...b..s",
+      "s..b.b......g....bb.s",
+      "s...b.bg..b.....bwg.s",
+      "s.bgbb........wsb..ms",
+      "sbbmg.m.b.......gmbbs",
+      "sm..bsw........bbgb.s",
+      "s.gwb.....b..gb.b...s",
+      "s.bb....g.....bb.b..s",
+      "s..b...bb..w.....w..s",
+      "s..g...b.b.s....g..ms",
+      "sb.b.g..bbgbb.......s",
+      "s.....wb.gm.wbbgb...s",
+      "s........bb.gb......s",
+      "s....m....bm....b...s",
+      "sssssssssssssssssssss"
+    ],
+    "relative_tick": 2,
+    "expected_muzzle": [
+      11.5,
+      9.5
+    ],
+    "actual_shot": {
+      "frame": 909,
+      "event": {
+        "type": "shot",
+        "seat": 2,
+        "shell_id": 163,
+        "x": 11.5,
+        "y": 9.5,
+        "dir": 1,
+        "kind": "std"
+      }
+    },
+    "phase": "arrival"
+  },
+  {
+    "job": "145e6eeb-a770-4295-9989-d2d27103e8bd",
+    "tick": 151,
+    "rival": {
+      "seat": 2,
+      "x": 10.8333,
+      "y": 3.5,
+      "cell": [
+        10,
+        3
+      ],
+      "moving": true,
+      "hull": 3,
+      "turret": 4,
+      "hp": 1,
+      "effects": {}
+    },
+    "map": [
+      "sssssssssssssssssssss",
+      "s...b..b.g..........s",
+      "s...gw..m.m..g.gs...s",
+      "s......gmw..........s",
+      "s.s.b...g..sgggbb.gbs",
+      "s.g.b..bg..w......w.s",
+      "s...g..sms...b......s",
+      "s.g.g.bmgm...msb.g.bs",
+      "s...g...bb..bgmggmm.s",
+      "s...sw......bms..w.gs",
+      "s.m...............m.s",
+      "sg.w..smb......ws...s",
+      "s.mmggmg...bb...g...s",
+      "sb.g.bsm...mgmb.g.g.s",
+      "s......b...sms..g...s",
+      "s.w......w..gb..b.g.s",
+      "sbg.bbgggs..g...b.s.s",
+      "s..........wmg......s",
+      "s...sg.g....m..wg...s",
+      "s..........g.b..b...s",
+      "sssssssssssssssssssss"
+    ],
+    "relative_tick": 1,
+    "expected_muzzle": [
+      10.5,
+      3.5
+    ],
+    "actual_shot": {
+      "frame": 151,
+      "event": {
+        "type": "shot",
+        "seat": 2,
+        "shell_id": 37,
+        "x": 10.5,
+        "y": 3.5,
+        "dir": 4,
+        "kind": "std"
+      }
+    },
+    "phase": "finishes_now"
+  },
+  {
+    "job": "145e6eeb-a770-4295-9989-d2d27103e8bd",
+    "tick": 318,
+    "rival": {
+      "seat": 0,
+      "x": 10.5,
+      "y": 10.1667,
+      "cell": [
+        10,
+        10
+      ],
+      "moving": true,
+      "hull": 0,
+      "turret": 2,
+      "hp": 2,
+      "effects": {
+        "shield": 27
+      }
+    },
+    "map": [
+      "sssssssssssssssssssss",
+      "s...b..b.g..........s",
+      "s...gw..m.m..g.gs...s",
+      "s......gmw..........s",
+      "s.s.b...g..sgggbb.gbs",
+      "s.g.b..bg..w......w.s",
+      "s...g..sms...b......s",
+      "s.g.g.bmgm...msb.g.bs",
+      "s...g...bb..bgmggmm.s",
+      "s...sw......bms..w.gs",
+      "s.m...............m.s",
+      "sg.w..smb......ws...s",
+      "s.mmggmg....b...g...s",
+      "sb.g.bsm....gmb.g.g.s",
+      "s......b...sms..g...s",
+      "s.w......w..gb..b.g.s",
+      "sbg.bbgggs..g...b.s.s",
+      "s..........wmg......s",
+      "s...sg.g....m..wg...s",
+      "s..........g.b..b...s",
+      "sssssssssssssssssssss"
+    ],
+    "relative_tick": 1,
+    "expected_muzzle": [
+      10.5,
+      10.5
+    ],
+    "actual_shot": {
+      "frame": 318,
+      "event": {
+        "type": "shot",
+        "seat": 0,
+        "shell_id": 81,
+        "x": 10.5,
+        "y": 10.5,
+        "dir": 2,
+        "kind": "std"
+      }
+    },
+    "phase": "departure"
+  },
+  {
+    "job": "145e6eeb-a770-4295-9989-d2d27103e8bd",
+    "tick": 323,
+    "rival": {
+      "seat": 0,
+      "x": 10.5,
+      "y": 8.8333,
+      "cell": [
+        10,
+        8
+      ],
+      "moving": true,
+      "hull": 0,
+      "turret": 2,
+      "hp": 2,
+      "effects": {}
+    },
+    "map": [
+      "sssssssssssssssssssss",
+      "s...b..b.g..........s",
+      "s...gw..m....g.gs...s",
+      "s......gmw..........s",
+      "s.s.b...g..sgggbb.gbs",
+      "s.g.b..bg..w......w.s",
+      "s...g..sms...b......s",
+      "s.g.g.bmgm...msb.g.bs",
+      "s...g...bb..bgmggmm.s",
+      "s...sw......bms..w.gs",
+      "s.m...............m.s",
+      "sg.w..smb......ws...s",
+      "s.mmggmg....b...g...s",
+      "sb.g.bsm....gmb.g.g.s",
+      "s......b...sms..g...s",
+      "s.w......w..gb..b.g.s",
+      "sbg.bbgggs..g...b.s.s",
+      "s..........wmg......s",
+      "s...sg.g....m..wg...s",
+      "s..........g.b..b...s",
+      "sssssssssssssssssssss"
+    ],
+    "relative_tick": 1,
+    "expected_muzzle": [
+      10.5,
+      8.5
+    ],
+    "actual_shot": {
+      "frame": 323,
+      "event": {
+        "type": "shot",
+        "seat": 0,
+        "shell_id": 83,
+        "x": 10.5,
+        "y": 8.5,
+        "dir": 2,
+        "kind": "std"
+      }
+    },
+    "phase": "finishes_now"
+  },
+  {
+    "job": "145e6eeb-a770-4295-9989-d2d27103e8bd",
+    "tick": 466,
+    "rival": {
+      "seat": 0,
+      "x": 10.5,
+      "y": 11.8333,
+      "cell": [
+        10,
+        11
+      ],
+      "moving": true,
+      "hull": 2,
+      "turret": 2,
+      "hp": 3,
+      "effects": {
+        "shield": 7
+      }
+    },
+    "map": [
+      "sssssssssssssssssssss",
+      "s...b..b.g..........s",
+      "s...gw..m....g.gs...s",
+      "s......g.w..........s",
+      "s.s.b...g..sgggbb.gbs",
+      "s.g.b..bg..w......w.s",
+      "s...g..sms...b......s",
+      "s.g.g.bmgm...msb.g.bs",
+      "s...g...b...bgmggmm.s",
+      "s...sw......bms..w.gs",
+      "s.m.................s",
+      "sg.w..smb......ws...s",
+      "s.mmggmg....b...g...s",
+      "sb.g.bsm....gmb.g.g.s",
+      "s......b...sms..g...s",
+      "s.w......w..gb..b.g.s",
+      "sbg.bbgggs..g...b.s.s",
+      "s..........wmg......s",
+      "s...sg.g....m..wg...s",
+      "s..........g.b..b...s",
+      "sssssssssssssssssssss"
+    ],
+    "relative_tick": 1,
+    "expected_muzzle": [
+      10.5,
+      11.5
+    ],
+    "actual_shot": {
+      "frame": 466,
+      "event": {
+        "type": "shot",
+        "seat": 0,
+        "shell_id": 117,
+        "x": 10.5,
+        "y": 11.5,
+        "dir": 2,
+        "kind": "std"
+      }
+    },
+    "phase": "departure"
+  },
+  {
+    "job": "1814b894-935d-4b25-becb-bc1f32d3c5ca",
+    "tick": 617,
+    "rival": {
+      "seat": 1,
+      "x": 10.8333,
+      "y": 6.5,
+      "cell": [
+        10,
+        6
+      ],
+      "moving": true,
+      "hull": 1,
+      "turret": 4,
+      "hp": 3,
+      "effects": {}
+    },
+    "map": [
+      "sssssssssssssssssssss",
+      "s....b.g.bb..bbb....s",
+      "s.....bb..s.bg.w....s",
+      "s...sb.mm...gb......s",
+      "s...s.......b...ss..s",
+      "sbw........gg.b..b.bs",
+      "sb...bw..b....w...b.s",
+      "sbgb....mg..b....mbgs",
+      "s.bgbg.b...b.....m..s",
+      "s....g.......g.....bs",
+      "sbs...............sbs",
+      "sb....bg....b..g....s",
+      "s..m...m.b...b.gbgb.s",
+      "sgb.....b..g.....bgbs",
+      "s.b...w....b..wb...bs",
+      "sb.b..b.gg........wbs",
+      "s..ss...b.......s...s",
+      "s......bg...mm.bs...s",
+      "s....w.gb.s..bb.....s",
+      "s....bbb..bb.g.b....s",
+      "sssssssssssssssssssss"
+    ],
+    "relative_tick": 1,
+    "expected_muzzle": [
+      10.5,
+      6.5
+    ],
+    "actual_shot": {
+      "frame": 617,
+      "event": {
+        "type": "shot",
+        "seat": 1,
+        "shell_id": 151,
+        "x": 10.5,
+        "y": 6.5,
+        "dir": 4,
+        "kind": "std"
+      }
+    },
+    "phase": "departure"
+  },
+  {
+    "job": "1b15c009-b11b-46b8-9931-51a94a3af2a9",
+    "tick": 325,
+    "rival": {
+      "seat": 2,
+      "x": 11.1667,
+      "y": 6.5,
+      "cell": [
+        11,
+        6
+      ],
+      "moving": true,
+      "hull": 3,
+      "turret": 4,
+      "hp": 3,
+      "effects": {}
+    },
+    "map": [
+      "sssssssssssssssssssss",
+      "s.............b.b...s",
+      "s...s.g.gs.m.wb.....s",
+      "s...ggsms.gbb...s...s",
+      "sb.s...bm..s.g...gs.s",
+      "s.......m....g...g..s",
+      "sbb....b.b...g...sg.s",
+      "s.w.ggg..g....b.bm..s",
+      "s..b....b.g.b..mmsg.s",
+      "s.mbs.......bgb...s.s",
+      "s..g..b.g...g.b..g..s",
+      "s.s...bgb.......sbm.s",
+      "s.gsmm..b.gbb....b..s",
+      "s..mb.b....g..ggg.w.s",
+      "s.gs...g..bb.b....bbs",
+      "s..g...g....m.......s",
+      "s.sg...g.s..mb...s.bs",
+      "s...s...bbg.smsgg...s",
+      "s.....bw.m.sg.g.s...s",
+      "s...b.b.............s",
+      "sssssssssssssssssssss"
+    ],
+    "relative_tick": 2,
+    "expected_muzzle": [
+      10.5,
+      6.5
+    ],
+    "actual_shot": {
+      "frame": 326,
+      "event": {
+        "type": "shot",
+        "seat": 2,
+        "shell_id": 66,
+        "x": 10.5,
+        "y": 6.5,
+        "dir": 4,
+        "kind": "std"
+      }
+    },
+    "phase": "arrival"
+  },
+  {
+    "job": "257d2ac1-1331-4824-af13-13c42ef74d00",
+    "tick": 1009,
+    "rival": {
+      "seat": 3,
+      "x": 11.5,
+      "y": 6.1667,
+      "cell": [
+        11,
+        6
+      ],
+      "moving": true,
+      "hull": 0,
+      "turret": 6,
+      "hp": 3,
+      "effects": {}
+    },
+    "map": [
+      "sssssssssssssssssssss",
+      "s...s.b..b.b....b...s",
+      "s...b..b......g.....s",
+      "s.....bs.bg.g.g.....s",
+      "sb...........g..b.bss",
+      "s....g...w....gg....s",
+      "s.ggmg.......g.....bs",
+      "s...g.ggg....g..bsb.s",
+      "s..g.........g......s",
+      "sb.............w...bs",
+      "s.bg.............gb.s",
+      "sb.b.w.............bs",
+      "s......g.........g..s",
+      "s.bs...g....ggg.g...s",
+      "sb.b...g.......g.gg.s",
+      "s....gg....w...g....s",
+      "ss..b.mg.....b.....bs",
+      "s.....g.g.gb.sb.....s",
+      "s.....g......b......s",
+      "s...b....b.b..b.s...s",
+      "sssssssssssssssssssss"
+    ],
+    "relative_tick": 2,
+    "expected_muzzle": [
+      11.5,
+      5.5
+    ],
+    "actual_shot": {
+      "frame": 1010,
+      "event": {
+        "type": "shot",
+        "seat": 3,
+        "shell_id": 252,
+        "x": 11.5,
+        "y": 5.5,
+        "dir": 6,
+        "kind": "std"
+      }
+    },
+    "phase": "arrival"
+  }
+]
