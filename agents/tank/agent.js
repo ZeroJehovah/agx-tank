@@ -2,7 +2,7 @@
  * 方法类别: 规则与状态机
  * 核心思路: 争夺星核和补给前，比较短距离移动中的炮弹、爆炸和受瞄准风险。
  * 数据与训练: 只使用比赛提供的观察；没有训练参数。
- * 本版改动: 保留遮挡炸弹记忆，为多个当前炮口本拍可形成的致命夹击提前开盾。
+ * 本版改动: 保留炸弹记忆与即时夹击盾，静止一血时用同向瞄准等待最后一拍冷却后拦截。
 END */
 // Based on the official Controller example for AGX tank rsi-tank-3.1.
 // https://agx.cool/#/docs/tank
@@ -262,6 +262,55 @@ function interceptCommittedMove(me, game, shells, rivals) {
   return best;
 }
 
+// Hold a stationary tank for one aim tick, then intercept a single imminent
+// visible shell using the already aligned turret when its cooldown expires.
+function interceptStationaryCooldown(me, game, shells, rivals) {
+  if (me.hp !== 1 || me.moving || me.fireCd !== 1 || me.ammo < 1 ||
+      me.skillCd === 0 || me.shieldHp || me.effects?.spawn_guard) return null;
+  const heldCell = key(...me.cell);
+  if (blastZones(game).bombs.some(b => b.fuse <= LOOK_TICKS && b.cells.has(heldCell))) return null;
+  const threats = [];
+  for (const s of shells) {
+    for (let half = 1; half <= Math.min(4, s.samples); half++) {
+      if ((me.x - s.x - s.dx * half / 2) ** 2 +
+          (me.y - s.y - s.dy * half / 2) ** 2 >= 0.25) continue;
+      // Holding must not expose us before the shot, or to our own projectile.
+      if (half <= 2 || s.owner === me.seat) return null;
+      threats.push({shell: s, impact: half});
+      break;
+    }
+  }
+  if (threats.length !== 1) return null;
+  const {shell: s, impact} = threats[0];
+  if (visibleClashesDuringAim(me, rivals, shells).has(s)) return null;
+  for (let half = 1; half <= 2; half++) {
+    const x = s.x + s.dx * half / 2, y = s.y + s.dy * half / 2;
+    if (rivals.some(r => {
+      if (r.seat === s.owner || r.effects?.spawn_guard) return false;
+      const p = r.moving ? targetAt(r, committedMove(r, true), 1) : [r.x, r.y];
+      const uncertainty = r.moving ? 0 : r.effects?.boost ? 0.5 : 1 / 3;
+      return Math.hypot(x - p[0], y - p[1]) + uncertainty < 0.5;
+    })) return null;
+  }
+  const [dx, dy] = DIRS8[me.turret];
+  const reach = 2 * clearRay(game, me.x, me.y, dx, dy, 2);
+  for (let i = 1; i <= reach; i++) {
+    const elapsed = 2 + i;
+    if (elapsed >= impact) break;
+    const x = me.x + dx * i / 2, y = me.y + dy * i / 2;
+    if ((x - s.x - s.dx * elapsed / 2) ** 2 +
+        (y - s.y - s.dy * elapsed / 2) ** 2 >= 0.25) continue;
+    // A rival can cover at most one tile during these two ticks. Avoid a
+    // possible tank contact or a third foreign shell at the projected clash.
+    if (rivals.some(r => Math.hypot(x - r.x, y - r.y) <= 1.5)) continue;
+    if (shells.some(other => other !== s && other.owner !== me.seat &&
+        other.samples >= elapsed && (x - other.x - other.dx * elapsed / 2) ** 2 +
+        (y - other.y - other.dy * elapsed / 2) ** 2 < 0.25)) continue;
+    return {dir: me.turret, elapsed, holdCooldown: true};
+  }
+  return null;
+}
+
 function interceptShot(me, game, shells, dir, rivals) {
   if (!shells.length || me.ammo < 1 || me.fireCd > 1) return null;
   const points = motion(me, dir);
@@ -281,8 +330,11 @@ function interceptShot(me, game, shells, dir, rivals) {
   }
   // Aim during the final cooldown tick; the queued shot is ready next tick.
   // Keep the current body schedule and require the same visible-path checks.
-  if (me.fireCd === 1) return threats.length && dir !== null ?
-    interceptPlannedPath(me, game, shells, rivals, threats) : null;
+  if (me.fireCd === 1) {
+    if (!me.moving) return interceptStationaryCooldown(me, game, shells, rivals);
+    return threats.length && dir !== null ?
+      interceptPlannedPath(me, game, shells, rivals, threats) : null;
+  }
   if (!threats.length) return interceptCommittedMove(me, game, shells, rivals);
   const own = committedMove(me);
   let best = null;
@@ -602,6 +654,10 @@ function onIdle(me, rivals, game, avoidCommitted = false) {
       shielding = true;
     }
     if (!shielding && best.hpLoss > 0) intercept = interceptShot(me, game, shells, dir, rivals);
+  }
+  if (intercept?.holdCooldown) {
+    // Even a same-direction aim occupies this tick's gun command slot.
+    me.aim(intercept.dir); me.fire(); return;
   }
   if (dir !== null) {
     // One ready turret command can run on the same tick as a body command.
