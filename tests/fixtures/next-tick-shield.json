@@ -1,0 +1,172 @@
+{
+  "job": "13473972-b056-4b78-978d-3862496a5aed",
+  "tick": 483,
+  "observation": {
+    "tick": 483,
+    "first": false,
+    "size": 21,
+    "center": [
+      10.5,
+      10.5
+    ],
+    "me": {
+      "seat": 0,
+      "x": 7.8333,
+      "y": 10.5,
+      "cell": [
+        7,
+        10
+      ],
+      "moving": true,
+      "hull": 3,
+      "turret": 5,
+      "hp": 1,
+      "ammo": 2,
+      "fireCd": 3,
+      "reload": 9,
+      "skill": "shield",
+      "skillCd": 1,
+      "effects": {},
+      "shieldHp": 0,
+      "pierce": false,
+      "bombCd": 0,
+      "bombActive": false,
+      "lives": 1,
+      "score": 12,
+      "kills": 2,
+      "deaths": 2,
+      "stars": 2
+    },
+    "rivals": [
+      {
+        "seat": 2,
+        "x": 7.5,
+        "y": 11.5,
+        "cell": [
+          7,
+          11
+        ],
+        "moving": false,
+        "hull": 0,
+        "turret": 0,
+        "hp": 2,
+        "effects": {
+          "shield": 27
+        }
+      }
+    ],
+    "board": [
+      [
+        0,
+        12,
+        1,
+        1
+      ],
+      [
+        1,
+        19,
+        2,
+        1
+      ],
+      [
+        2,
+        9,
+        2,
+        1
+      ],
+      [
+        3,
+        8,
+        1,
+        1
+      ]
+    ],
+    "shells": [],
+    "pickups": [
+      [
+        "repair",
+        1.5,
+        1.5
+      ],
+      [
+        "repair",
+        19.5,
+        19.5
+      ],
+      [
+        "repair",
+        1.5,
+        19.5
+      ],
+      [
+        "ammo",
+        2.5,
+        6.5
+      ],
+      [
+        "ammo",
+        14.5,
+        2.5
+      ],
+      [
+        "ammo",
+        18.5,
+        14.5
+      ]
+    ],
+    "bombs": [],
+    "events": [
+      [
+        "hit_dealt",
+        2,
+        1
+      ]
+    ],
+    "map": [
+      "sssssssssssssssssssss",
+      "s...g.bg.g....g.....s",
+      "s....g..gbg.g.......s",
+      "s...m....mgm........s",
+      "s.......sss...sm...gs",
+      "s.......gs....b...g.s",
+      "sg..sb...b..m...b.mbs",
+      "s..................gs",
+      "s.g...m.bw.b...gs.g.s",
+      "s..m....b...w.bssmbgs",
+      "s.ggs...........sgg.s",
+      "sgbmssb.w...b....m..s",
+      "s.g.sg..bb.wb.m...g.s",
+      "sg..................s",
+      "sbm.b...m..b...bs..gs",
+      "s.g...b....sg...m...s",
+      "sg...ms...sss.b.....s",
+      "s........mgm....m...s",
+      "s.......g.gbg.mg....s",
+      "s.....g....g.gb.g...s",
+      "sssssssssssssssssssss"
+    ]
+  },
+  "before": {
+    "commands": [
+      {
+        "type": "go"
+      }
+    ],
+    "speech": []
+  },
+  "expected": {
+    "commands": [
+      {
+        "type": "aim",
+        "dir": 5
+      },
+      {
+        "type": "skill"
+      },
+      {
+        "type": "go"
+      }
+    ],
+    "speech": []
+  }
+}

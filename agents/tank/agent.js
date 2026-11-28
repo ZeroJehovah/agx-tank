@@ -2,7 +2,7 @@
  * 方法类别: 规则与状态机
  * 核心思路: 争夺星核和补给前，比较短距离移动中的炮弹、爆炸和受瞄准风险。
  * 数据与训练: 只使用比赛提供的观察；没有训练参数。
- * 本版改动: 保留两拍等待时域的自身炮线避让，一血无目标和已知威胁时移向附近中央草丛。
+ * 本版改动: 保留原炮组和车身时序，一血时在盾冷却最后一拍排入下一拍可用的保护。
 END */
 // Based on the official Controller example for AGX tank rsi-tank-3.1.
 // https://agx.cool/#/docs/tank
@@ -792,6 +792,54 @@ function onIdle(me, rivals, game, avoidCommitted = false) {
   else me.wait();
 }
 
+// Preserve a one-command gun prefix and the original body schedule while
+// preparing a shield for the next tick, when its final cooldown tick ends.
+function queueNextTickShield(me, rivals, game, out) {
+  if (me.skill !== 'shield' || me.hp !== 1 || me.skillCd !== 1 || me.shieldHp ||
+      !me.moving || committedMove(me).remaining < 1 || me.effects?.boost ||
+      (me.effects?.spawn_guard || 0) >= 2 || out.commands.length > 14) return;
+  const body = c => c.type === 'go' || c.type === 'turn' || c.type === 'wait';
+  const first = out.commands.findIndex(body);
+  const prefix = first < 0 ? out.commands.length : first;
+  // Two existing gun commands already occupy both ticks. A skill in that
+  // window would displace a shot or postpone the next body/observation.
+  if (prefix > 1 || !out.commands.length ||
+      (prefix && !['aim', 'fire', 'bomb'].includes(out.commands[0].type)) ||
+      (first >= 0 && !out.commands.slice(first).every(body))) return;
+  let dir = null, hull = me.hull;
+  for (const command of out.commands.slice(prefix)) {
+    if (command.type === 'turn') hull = (hull + (command.side === 'right' ? 1 : 3)) % 4;
+    else if (command.type === 'go') { dir = hull; break; }
+    else if (command.type === 'wait') break;
+  }
+  const points = motion(me, dir), now = points[2], next = points[4];
+  const blasts = blastZones(game), shells = shellRays(me, game, rivals);
+  const canceled = visibleClashesDuringAim(me, rivals, shells);
+  const touches = (s, p, half) =>
+    (p[0] - s.x - s.dx * half / 2) ** 2 + (p[1] - s.y - s.dy * half / 2) ** 2 < 0.25;
+  const firing = prefix && out.commands[0].type === 'fire';
+  let knownNext = false, knownNow = false;
+  for (const s of shells) {
+    if (canceled.has(s)) continue;
+    const current = [1, 2].some(i => i <= s.samples && touches(s, now, i));
+    if (current) { knownNow = true; continue; }
+    // Keep an existing interception, but another ray can still arrive next
+    // tick after that first projectile has already clashed or hit a target.
+    if ([3, 4].some(i => i <= s.samples && touches(s, next, i))) knownNext = true;
+  }
+  for (const bomb of blasts.bombs) {
+    if (bomb.fuse === 1 && bomb.cells.has(key(Math.floor(now[0]), Math.floor(now[1])))) knownNow = true;
+    if (bomb.fuse === 2 && bomb.cells.has(key(Math.floor(next[0]), Math.floor(next[1])))) knownNext = true;
+  }
+  if (knownNow && !firing && !(me.effects?.spawn_guard || 0)) return;
+  // Keep the existing opponent movement/turn model, but test only the tick
+  // actually protected by this delayed skill, rather than the current tick.
+  const possibleNext = reactionExposure(next[0], next[1], 2, reactionRays(game, rivals, false)) > 0;
+  if (!knownNext && !possibleNext) return;
+  if (prefix) out.commands.splice(1, 0, {type: 'skill'});
+  else out.commands.unshift({type: 'aim', dir: me.turret}, {type: 'skill'});
+}
+
 // ==== Official tank driving kit (copy at the start or end of a strategy) ====
 // The platform calls the standard act(o) entry and receives {commands, speech, loadout?}.
 // This adapter exposes onIdle(me, rivals, game) and calls it when the queue is empty.
@@ -874,6 +922,7 @@ function act(o) {
     observeOwnBounces(args[0], args[2]);
     onIdle(...args);
   });
+  queueNextTickShield(context[0], context[1], context[2], out);
   recordPossibleOwnShots(context[0], context[2], out);
   return out;
 }
