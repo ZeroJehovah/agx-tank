@@ -1,0 +1,274 @@
+[
+  {
+    "job": "8a18c2ba-483e-46ed-9df3-7f5f881822b7",
+    "tick": 566,
+    "observation": {
+      "tick": 566,
+      "first": false,
+      "size": 21,
+      "center": [
+        10.5,
+        10.5
+      ],
+      "me": {
+        "seat": 3,
+        "x": 12.5,
+        "y": 10.5,
+        "cell": [
+          12,
+          10
+        ],
+        "moving": false,
+        "hull": 3,
+        "turret": 5,
+        "hp": 1,
+        "ammo": 4,
+        "fireCd": 0,
+        "reload": 0,
+        "skill": "shield",
+        "skillCd": 68,
+        "effects": {},
+        "shieldHp": 0,
+        "pierce": false,
+        "bombCd": 0,
+        "bombActive": false,
+        "lives": 1,
+        "score": 19,
+        "kills": 3,
+        "deaths": 2,
+        "stars": 4
+      },
+      "rivals": [],
+      "board": [
+        [
+          0,
+          24,
+          3,
+          1
+        ],
+        [
+          1,
+          3,
+          0,
+          0
+        ],
+        [
+          2,
+          8,
+          0,
+          0
+        ],
+        [
+          3,
+          19,
+          1,
+          1
+        ]
+      ],
+      "shells": [],
+      "pickups": [
+        [
+          "ammo",
+          1.5,
+          6.5
+        ],
+        [
+          "ammo",
+          14.5,
+          1.5
+        ],
+        [
+          "ammo",
+          19.5,
+          14.5
+        ],
+        [
+          "ammo",
+          6.5,
+          19.5
+        ],
+        [
+          "ammo",
+          1.5,
+          4.5
+        ],
+        [
+          "ammo",
+          16.5,
+          1.5
+        ],
+        [
+          "ammo",
+          19.5,
+          16.5
+        ],
+        [
+          "ammo",
+          4.5,
+          19.5
+        ]
+      ],
+      "bombs": [],
+      "events": [],
+      "map": [
+        "sssssssssssssssssssss",
+        "s....m.b.b.b........s",
+        "s...w.gb.s.b....b...s",
+        "s......b...bsw.s....s",
+        "s.b...g.g.g.m.....w.s",
+        "s..s.......bs......ms",
+        "s......s..g.....g.g.s",
+        "s..w...g.w.sbgs..bbbs",
+        "s..sms.b.g......g...s",
+        "sbbb.b.sb...gw.b..sbs",
+        "sm..gbg.......gbg..ms",
+        "sbs..b.wg...bs.b.bbbs",
+        "s...g......g.b.sms..s",
+        "sbbb..sg.s.w.g...w..s",
+        "s.g.g.....g..s......s",
+        "sm...m..sbb....m.s..s",
+        "s.w.....m.g.g.g...b.s",
+        "s....s.wsb...b......s",
+        "s...b....b.s.bg.w...s",
+        "s........bmb.b.m....s",
+        "sssssssssssssssssssss"
+      ]
+    }
+  },
+  {
+    "job": "9163002d-967e-48ae-9b7d-70c49eac08a8",
+    "tick": 378,
+    "observation": {
+      "tick": 378,
+      "first": false,
+      "size": 21,
+      "center": [
+        10.5,
+        10.5
+      ],
+      "me": {
+        "seat": 1,
+        "x": 11.5,
+        "y": 8.5,
+        "cell": [
+          11,
+          8
+        ],
+        "moving": false,
+        "hull": 0,
+        "turret": 6,
+        "hp": 1,
+        "ammo": 4,
+        "fireCd": 0,
+        "reload": 0,
+        "skill": "shield",
+        "skillCd": 71,
+        "effects": {},
+        "shieldHp": 0,
+        "pierce": false,
+        "bombCd": 0,
+        "bombActive": false,
+        "lives": 3,
+        "score": 13,
+        "kills": 1,
+        "deaths": 0,
+        "stars": 2
+      },
+      "rivals": [],
+      "board": [
+        [
+          0,
+          16,
+          3,
+          1
+        ],
+        [
+          1,
+          13,
+          3,
+          1
+        ],
+        [
+          2,
+          8,
+          2,
+          1
+        ],
+        [
+          3,
+          7,
+          1,
+          0
+        ]
+      ],
+      "shells": [],
+      "pickups": [
+        [
+          "ammo",
+          1.5,
+          7.5
+        ],
+        [
+          "ammo",
+          13.5,
+          1.5
+        ],
+        [
+          "ammo",
+          19.5,
+          13.5
+        ],
+        [
+          "ammo",
+          7.5,
+          19.5
+        ],
+        [
+          "ammo",
+          8.5,
+          2.5
+        ],
+        [
+          "ammo",
+          18.5,
+          8.5
+        ],
+        [
+          "ammo",
+          12.5,
+          18.5
+        ],
+        [
+          "ammo",
+          2.5,
+          12.5
+        ]
+      ],
+      "bombs": [],
+      "events": [],
+      "map": [
+        "sssssssssssssssssssss",
+        "s....mb...bsw...g...s",
+        "s......g.b...gbgb...s",
+        "s...g.b.wgggb.......s",
+        "sgb.mb.g.gw.w.ggmg..s",
+        "s.g.g....b....g.b..ms",
+        "s.b.ggs.ggb...s..b.bs",
+        "s.g....gg....g..g.g.s",
+        "sw.bw...bgs.bgg..w..s",
+        "ssmg....m...g.gbggb.s",
+        "sb.gw.b.s...s.b.wg.bs",
+        "s.bggbg.g........g.ss",
+        "s..w..ggbmsgb...wb.ws",
+        "s.g.g..g....gg....g.s",
+        "sb.b..s...bgg.sgg.b.s",
+        "sm..b.g....b....g.g.s",
+        "s..gmgg.w.wg.g.bm.bgs",
+        "s.......bgggw.b.g...s",
+        "s...bgbg.m.b.g......s",
+        "s...g...wsb...bm....s",
+        "sssssssssssssssssssss"
+      ]
+    }
+  }
+]
