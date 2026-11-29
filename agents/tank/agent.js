@@ -2,7 +2,7 @@
  * 方法类别: 规则与状态机
  * 核心思路: 争夺星核和补给前，比较短距离移动中的炮弹、爆炸和受瞄准风险。
  * 数据与训练: 只使用比赛提供的观察；没有训练参数。
- * 本版改动: 保留两血提前观察；对手刚离开视野时，继续已开始的短撤离目标，避免未到出口就掉头。
+ * 本版改动: 保留短撤离目标续行；两血及满血时，四步内等长抢星路线优先减少首步转向。
 END */
 // Based on the official Controller example for AGX tank rsi-tank-3.1.
 // https://agx.cool/#/docs/tank
@@ -674,7 +674,22 @@ function risk(me, dir, shells, rays, blasts, response = [], strictShells = false
 function pickupRoute(me, game, avoid, kind, maxSteps) {
   const goals = new Set();
   for (const p of game.pickups) if (p.kind === kind) goals.add(key(Math.floor(p.x), Math.floor(p.y)));
-  return goals.size ? route(game, me.cell, (x, y) => goals.has(key(x, y)), avoid, maxSteps) : null;
+  const path = goals.size ? route(game, me.cell, (x, y) => goals.has(key(x, y)), avoid, maxSteps) : null;
+  if (kind !== 'star' || me.hp < 2 || me.effects?.boost || !path ||
+      path.dir === null || path.steps > 4) return path;
+  // Among equally short nearby routes, avoid spending an extra body tick
+  // turning before the first step. Later tactical checks still choose the exit.
+  let chosen = path, firstTurns = turns(me.hull, path.dir);
+  for (let dir = 0; dir < 4 && firstTurns > 0; dir++) {
+    const nextTurns = turns(me.hull, dir), cell = me.cell.map((v, i) => v + DIRS4[dir][i]);
+    if (nextTurns >= firstTurns || !game.passable(...cell) || avoid.has(key(...cell))) continue;
+    const rest = route(game, cell, (x, y) => goals.has(key(x, y)), avoid, path.steps - 1);
+    if (rest && rest.steps + 1 === path.steps) {
+      chosen = {dir, steps: path.steps};
+      firstTurns = nextTurns;
+    }
+  }
+  return chosen;
 }
 
 // Prefer a reachable exit from close combat while the shield cannot protect
