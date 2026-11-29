@@ -2,7 +2,7 @@
  * 方法类别: 规则与状态机
  * 核心思路: 争夺星核和补给前，比较短距离移动中的炮弹、爆炸和受瞄准风险。
  * 数据与训练: 只使用比赛提供的观察；没有训练参数。
- * 本版改动: 保留近期敌方补盾与移动预瞄，在满血且补给充足时按此前合法星核位置调整等待格。
+ * 本版改动: 普通对射让位于可见星核；低血无保护时优先拉开近敌距离，保留短距离收割、补血与移动中射击。
 END */
 // Based on the official Controller example for AGX tank rsi-tank-3.1.
 // https://agx.cool/#/docs/tank
@@ -95,15 +95,16 @@ function attackOptions(me, game, rivals, prefix = 0) {
     for (let i = 1; i <= reach; i++) {
       const t = delay + Math.ceil(i / 2);
       const x = x0 + dx * i / 2, y = y0 + dy * i / 2;
-      let score = -Infinity;
+      let score = -Infinity, finisher = false;
       for (const target of targets) {
         const [rx, ry] = target.pos[t];
         const error = (x - rx) ** 2 + (y - ry) ** 2;
         if (error > SHOT_CONTACT_RADIUS2 || t <= target.guard) continue;
-        score = Math.max(score, target.finisher - 0.46 * t - 1.1 * error);
+        const value = target.finisher - 0.46 * t - 1.1 * error;
+        if (value > score) { score = value; finisher = target.finisher > 0; }
       }
       if (score === -Infinity) continue;
-      const shot = {dir, score};
+      const shot = {dir, score, elapsed: t, finisher};
       if (!best || score > best.score) best = shot;
       if (dir === me.turret) aimed = shot;
       break; // Only the first contact on this ray is reachable.
@@ -676,38 +677,103 @@ function pickupRoute(me, game, avoid, kind, maxSteps) {
   return goals.size ? route(game, me.cell, (x, y) => goals.has(key(x, y)), avoid, maxSteps) : null;
 }
 
-function strategicPlan(me, game, nearest, shots, occupied, blast) {
+// Prefer a reachable exit from close combat while the shield cannot protect
+// this step. This is a strategic route preference; visible shell risk is still
+// checked before any movement command is emitted.
+function vulnerableRange(me) {
+  if (me.hp > 2 || me.skillCd <= 3 || me.shieldHp ||
+      (me.effects?.spawn_guard || 0) > 4) return 0;
+  return me.hp === 1 ? 4.5 : 2.5;
+}
+
+let retreatMemory = null;
+function retreatPlan(me, game, rivals, avoid) {
+  const reach = vulnerableRange(me);
+  if (!reach) return null;
+  const enemies = rivals.map(r => committedMove(r, true));
+  if (!enemies.some(r => Math.hypot(r.cx - me.x, r.cy - me.y) < reach)) return null;
+  function pressure(x, y) {
+    let cost = 0;
+    for (const r of enemies) {
+      const d = Math.hypot(x + 0.5 - r.cx, y + 0.5 - r.cy);
+      cost += 0.18 * Math.max(0, 5 - d) ** 2;
+      if (d < 7 && shotDir(game, [Math.floor(r.cx), Math.floor(r.cy)], [x, y]) >= 0) cost += 0.8;
+    }
+    if (game.tile(x, y) === 'g') cost -= 0.35;
+    return cost;
+  }
+  const originCost = pressure(...me.cell);
+  let best = null, bestCost = originCost - 0.25;
+  const queue = [[...me.cell, null, 0]], seen = new Set([key(...me.cell)]);
+  for (let i = 0; i < queue.length; i++) {
+    const [x, y, dir, steps] = queue[i];
+    if (steps) {
+      const cost = pressure(x, y) + 0.12 * steps + 0.05 * turns(me.hull, dir);
+      if (cost < bestCost) {
+        bestCost = cost;
+        best = {dir, steps, retreating: true, goal: [x, y], objective: 'retreat'};
+      }
+    }
+    if (steps === 3) continue;
+    for (let h = 0; h < 4; h++) {
+      const nx = x + DIRS4[h][0], ny = y + DIRS4[h][1], id = key(nx, ny);
+      if (seen.has(id) || !game.passable(nx, ny) || avoid.has(id)) continue;
+      seen.add(id); queue.push([nx, ny, dir === null ? h : dir, steps + 1]);
+    }
+  }
+  if (best) retreatMemory = {until: game.tick + Math.min(me.skillCd, 120),
+    hp: me.hp, lives: me.lives};
+  return best;
+}
+
+function strategicPlan(me, game, nearest, shots, occupied, blast, rivals = []) {
+  if (retreatMemory && (game.tick >= retreatMemory.until || me.hp > retreatMemory.hp ||
+      me.lives !== retreatMemory.lives || !vulnerableRange(me))) retreatMemory = null;
   if (blast.has(key(...me.cell))) {
     const escape = route(game, me.cell, (x, y) => !blast.has(key(x, y)), occupied);
-    if (escape) return {dir: escape.dir, escaping: true};
+    if (escape) return {dir: escape.dir, escaping: true, objective: 'blast_exit'};
   }
   const avoid = new Set([...occupied, ...blast]);
   let path;
-  if (me.hp <= 2 && (path = pickupRoute(me, game, avoid, 'repair', 4))) return path;
-  if (shots) {
-    const star = shots.dir === me.turret && committedMove(me).remaining < 2 &&
-      pickupRoute(me, game, avoid, 'star', 2);
-    if (star && star.dir !== null) return star;
-    return {dir: null, shoot: true};
+  if (me.hp <= 2 && (path = pickupRoute(me, game, avoid, 'repair', 4))) return {...path, objective: 'repair'};
+  const finisher = shots?.finisher && shots.elapsed <= 2;
+  if (finisher && (me.hp > 1 || me.shieldHp || me.effects?.spawn_guard || me.skillCd === 0))
+    return {dir: null, shoot: true, objective: 'finisher'};
+  const retreat = retreatPlan(me, game, rivals, avoid);
+  if (retreat) return retreat;
+  // Do not re-enter the same close fight on the next pickup decision. Keep
+  // this space until HP/protection recovers; nearby repair above remains an
+  // option, and tactical risk can still veto its first step.
+  const spacing = retreatMemory ? vulnerableRange(me) : 0, navigationAvoid = new Set(avoid);
+  if (spacing) for (const rival of rivals) {
+    const r = committedMove(rival, true), radius = Math.ceil(spacing);
+    for (let y = Math.max(0, Math.floor(r.cy) - radius); y <= Math.min(game.size - 1, Math.floor(r.cy) + radius); y++)
+      for (let x = Math.max(0, Math.floor(r.cx) - radius); x <= Math.min(game.size - 1, Math.floor(r.cx) + radius); x++)
+        if (Math.hypot(x + 0.5 - r.cx, y + 0.5 - r.cy) < spacing) navigationAvoid.add(key(x, y));
   }
-  if (me.ammo === 0 && (path = pickupRoute(me, game, avoid, 'ammo', 4))) return path;
-  if ((path = pickupRoute(me, game, avoid, 'star'))) {
+  if (me.ammo === 0 && (path = pickupRoute(me, game, navigationAvoid, 'ammo', 4))) return {...path, objective: 'ammo'};
+  if ((path = pickupRoute(me, game, navigationAvoid, 'star'))) {
     if (me.hp === 1) {
       const repair = pickupRoute(me, game, avoid, 'repair', path.steps - 1);
-      if (repair) return repair;
+      if (repair) return {...repair, objective: 'repair'};
     }
-    return path;
+    // Observe again before committing another step from a moving tank. Its
+    // current shot can still execute while the existing movement completes.
+    if (shots && committedMove(me).remaining > 1) return {dir: null, shoot: true, objective: 'star_refresh'};
+    return {...path, objective: 'star'};
   }
-  if (me.hp <= 2 && (path = pickupRoute(me, game, avoid, 'repair'))) return path;
-  if (me.ammo <= 2 && (path = pickupRoute(me, game, avoid, 'ammo'))) return path;
+  if (shots && (!spacing || finisher)) return {dir: null, shoot: true, objective: 'fight'};
+  if (me.hp <= 2 && (path = pickupRoute(me, game, navigationAvoid, 'repair'))) return {...path, objective: 'repair'};
+  if (me.ammo <= 2 && (path = pickupRoute(me, game, navigationAvoid, 'ammo'))) return {...path, objective: 'ammo'};
   const center = game.center.map(Math.floor);
-  if (nearest && nearest.range <= 6) {
+  if (!spacing && nearest && nearest.range <= 6) {
     // A clear firing tile remains useful while the gun reloads.
     if (shotDir(game, me.cell, nearest.r.cell) >= 0) return {dir: null};
     path = route(game, me.cell, (x, y) => dist([x, y], center) <= 4 && shotDir(game, [x, y], nearest.r.cell) >= 0, avoid);
     if (path) return path;
   }
-  const central = route(game, me.cell, (x, y) => dist([x, y], center) <= 2.5, avoid);
+  const central = route(game, me.cell, (x, y) => dist([x, y], center) <= 2.5 &&
+    !navigationAvoid.has(key(x, y)), navigationAvoid);
   // With no other objective, wait in nearby central grass at one HP.
   if (me.hp === 1 && !nearest && !me.moving && !game.shells.length && !blast.size && central?.steps === 0 &&
       game.tile(...me.cell) !== 'g') {
@@ -736,7 +802,7 @@ function onIdle(me, rivals, game, avoidCommitted = false) {
   }
   if (avoidCommitted) for (const destination of committedDestinations) occupied.add(destination);
   const attacks = attackOptions(me, game, rivals), blasts = blastZones(game);
-  const intent = strategicPlan(me, game, nearest, attacks.best, occupied, blasts.union);
+  const intent = strategicPlan(me, game, nearest, attacks.best, occupied, blasts.union, rivals);
   let dir = intent.dir;
   let shielding = false;
   let intercept = null;
@@ -796,7 +862,7 @@ function onIdle(me, rivals, game, avoidCommitted = false) {
     }
     me.face(dir); me.go(); return;
   }
-  if (intercept || intent.shoot || (!intent.escaping && (intent.dir !== null || shielding))) {
+  if (intercept || intent.shoot || (!intent.escaping && !intent.retreating && (intent.dir !== null || shielding))) {
     const shot = intercept || (shielding ? attackOptions(me, game, rivals, 1).best : attacks.best);
     if (shot) {
       if (me.turret !== shot.dir) me.aim(shot.dir);
@@ -1238,6 +1304,7 @@ const TankKit = (() => {
   return {step, dirTo, tile};
 })();
 function act(o) {
+  if (o.first) retreatMemory = null;
   let context;
   const out = TankKit.step(o, (...args) => {
     context = args;

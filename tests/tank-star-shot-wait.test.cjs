@@ -44,9 +44,9 @@ test('preserve current-tick launch direction and timing for every new first step
  }
 });
 
-test('keep the original aim and delayed shot when the best direction is not aligned',()=>{
+test('advance the visible star instead of stopping for a non-aligned ordinary shot',()=>{
  const o=input();o.me.turret=3;
- assert.deepEqual(act(o).commands,[{type:'aim',dir:2},{type:'fire'}]);
+  assert.deepEqual(act(o).commands,[{type:'go'}]);
 });
 
 test('keep the earlier observation opportunity with two committed movement ticks left',()=>{
@@ -54,9 +54,9 @@ test('keep the earlier observation opportunity with two committed movement ticks
  assert.deepEqual(act(o).commands,[{type:'fire'}]);
 });
 
-test('keep shooting when the only visible star is farther than two route steps',()=>{
+test('retain the aligned shot and advance when the visible star is farther than two route steps',()=>{
  const o=input();o.pickups=[['star',12.5,10.5]];
- assert.deepEqual(act(o).commands,[{type:'fire'}]);
+  assert.deepEqual(act(o).commands,[{type:'fire'},{type:'go'}]);
 });
 
 test('do not move toward a star in the visible rival committed destination',()=>{

@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
 const vm = require('node:vm');
+const { shotAt } = require('../tools/audit-tank-fire-cooldown.cjs');
 
 const file = path.join(__dirname, '../agents/tank/agent.js');
 const script = new vm.Script(fs.readFileSync(file, 'utf8') + '\nact', { filename: file });
@@ -147,7 +148,9 @@ const cooldownInterceptFixtures = JSON.parse(fs.readFileSync(
 for (const fixture of cooldownInterceptFixtures) {
   test(`aim before cooldown ends to intercept at ${fixture.job.slice(0, 8)}:${fixture.tick}`, () => {
     const out = agent()(structuredClone(fixture.observation));
-    assert.deepEqual(JSON.parse(JSON.stringify(out.commands)), fixture.expected);
+    assert.deepEqual(JSON.parse(JSON.stringify(out.commands.slice(0, 2))), fixture.expected.slice(0, 2));
+    assert.deepEqual(shotAt(fixture.observation, out), shotAt(fixture.observation, {commands: fixture.expected}));
+    assert.equal(types(out).filter(type => type === 'go').length, 1);
   });
 }
 
@@ -197,7 +200,14 @@ for (const fixture of plannedPathFixtures) {
     const out = agent()(structuredClone(fixture.observation));
     const expected = fixture.direction === null ? fixture.body :
       [{type: 'aim', dir: fixture.direction}, {type: 'fire'}, ...fixture.body];
-    assert.deepEqual(JSON.parse(JSON.stringify(out.commands)), expected);
+    if (fixture.direction === null) assert.deepEqual(JSON.parse(JSON.stringify(out.commands)), expected);
+    else {
+      // The score route may choose another exit; the interception must keep
+      // its direction and execution tick before that next body step.
+      assert.deepEqual(JSON.parse(JSON.stringify(out.commands.slice(0, 2))), expected.slice(0, 2));
+      assert.deepEqual(shotAt(fixture.observation, out), shotAt(fixture.observation, {commands: expected}));
+      assert.equal(types(out).filter(type => type === 'go').length, 1);
+    }
   });
 }
 
