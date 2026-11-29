@@ -64,7 +64,7 @@ test('an obstructed escape does not invent an available route',()=>{
 function recordedStarRisk(o) {
   const inspect=new vm.Script(source+`\no=>{let result;TankKit.step(o,(me,rivals,game)=>{
     const shells=shellRays(me,game,rivals),empty={bombs:[]};
-    result={west:risk(me,3,shells,[],empty),north:risk(me,0,shells,[],empty)};
+    result={west:risk(me,3,shells,[],empty),north:risk(me,0,shells,[],empty),south:risk(me,2,shells,[],empty)};
   });return result;}`).runInNewContext({});
   return JSON.parse(JSON.stringify(inspect(o)));
 }
@@ -75,8 +75,17 @@ test('the original star input vetoes a shorter-turn exit threatened by an own re
   assert.deepEqual(act(o).commands,[{type:'go'}]);
 });
 
-test('the original star input uses a shorter-turn exit when its own ricochet risk is zero',()=>{
+test('a risky original star route keeps its established own-shell escape',()=>{
   const o=recordedInput();o.shells[0][0]-=1;o.shells[0][1]+=1;
-  assert.equal(recordedStarRisk(o).west.cost,0);
+  const r=recordedStarRisk(o);
+  assert(r.south.cost>0);
+  assert.equal(r.west.cost,0);
+  assert.deepEqual(act(o).commands,[{type:'go'}]);
+});
+
+test('a zero-risk original star route can reduce its initial turns',()=>{
+  const o=recordedInput();o.shells=[];
+  const r=recordedStarRisk(o);
+  assert.equal(r.south.cost,0);assert.equal(r.west.cost,0);
   assert.deepEqual(act(o).commands,[{type:'turn',side:'left'},{type:'go'}]);
 });

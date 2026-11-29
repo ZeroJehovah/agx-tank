@@ -93,16 +93,33 @@ test('keep a known bomb footprint out of the faster first-step preference', () =
 test('do not route through a reserved forward cell while reducing star turns', () => {
   const choose = new vm.Script(fs.readFileSync(file, 'utf8') + `
     o => {let result;TankKit.step(o,(me,rivals,game)=>{
-      result=pickupRoute(me,game,new Set(['9,10']),'star',4);
+      result=nearStarRoute(me,game,new Set(['9,10']),rivals);
     });return result;}`).runInNewContext({});
   assert.deepEqual(JSON.parse(JSON.stringify(choose(nearbyStarTurnSnapshot()))), {dir: 0, steps: 2});
 });
 
-test('preserve the immediate shell interception before a forward star step', () => {
+test('preserve the immediate interception and original route when a shell threatens the step', () => {
   const o = nearbyStarTurnSnapshot({shells: [[8.5, 10.5, 2, 1]]});
   const out = agent()(o);
-  assert.deepEqual(types(out), ['fire', 'go']);
+  assert.deepEqual(types(out), ['fire', 'turn', 'go']);
   assert.deepEqual(shotAt(o, out), {tick: 70, dir: 6, life: 0, observation_tick: 70});
+});
+
+test('keep the original star route when the fewer-turn exit increases current aim exposure', () => {
+  const rival = {seat: 1, x: 9.5, y: 13.5, cell: [9, 13], moving: false,
+    hull: 0, turret: 0, hp: 3, effects: {}};
+  const out = agent()(nearbyStarTurnSnapshot({rivals: [rival]}));
+  assert.deepEqual(JSON.parse(JSON.stringify(out.commands)), [{type: 'turn', side: 'right'}, {type: 'go'}]);
+});
+
+test('skip an equally short first step into a rival committed destination', () => {
+  const rival = {seat: 1, x: 9.5, y: 11.1667, cell: [9, 11], moving: true,
+    hull: 0, turret: 4, hp: 3, effects: {}};
+  const choose = new vm.Script(fs.readFileSync(file, 'utf8') + `
+    o => {let result;TankKit.step(o,(me,rivals,game)=>{
+      result=nearStarRoute(me,game,new Set(['9,11']),rivals);
+    });return result;}`).runInNewContext({});
+  assert.deepEqual(JSON.parse(JSON.stringify(choose(nearbyStarTurnSnapshot({rivals: [rival]})))), {dir: 0, steps: 2});
 });
 
 const contactFixtures = JSON.parse(fs.readFileSync(
