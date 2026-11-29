@@ -1,3 +1,4 @@
+// Reobserve a fourth-tick current-turret lane before a queued about-face, with a ready shield.
 /* METHOD
  * 方法类别: 规则与状态机
  * 核心思路: 争夺星核和补给前，比较短距离移动中的炮弹、爆炸和受瞄准风险。
@@ -944,6 +945,39 @@ function refreshBeforeAlignedThirdTick(me, rivals, game, out) {
   }
 }
 
+// A ready shield can be reconsidered after the current move, before two
+// queued turns keep the unprotected tank on a fourth-tick enemy firing lane.
+function refreshBeforeDoubleTurn(me, rivals, game, out) {
+  if (me.skill !== 'shield' || me.hp !== 1 || me.skillCd !== 0 || me.shieldHp ||
+      me.effects?.boost || (me.effects?.spawn_guard || 0) >= 4 ||
+      committedMove(me).remaining !== 2 ||
+      out.commands.some(c => c.type === 'skill')) return;
+  const first = out.commands.findIndex(c => ['turn', 'go', 'wait'].includes(c.type));
+  if (first < 0 || first > 2 ||
+      !out.commands.slice(0, first).every(c => ['aim', 'fire', 'bomb'].includes(c.type))) return;
+  const body = out.commands.slice(first);
+  if (body.length !== 3 || body[0].type !== 'turn' || body[1].type !== 'turn' ||
+      body[2].type !== 'go') return;
+  let dir = me.hull;
+  for (const c of body.slice(0, 2)) dir = (dir + (c.side === 'right' ? 1 : 3)) % 4;
+  if (dir !== (me.hull + 2) % 4) return;
+  const [x, y] = motion(me, dir, 4)[8];
+  // Use only current turret headings and already committed muzzle cells.
+  for (const ray of reactionRays(game, rivals, false, true)) {
+    for (let launch = ray.fireAt; launch <= Math.min(4, ray.lastLaunch); launch++) {
+      const lastHalf = 2 * (4 - launch + 1);
+      for (const half of [lastHalf - 1, lastHalf]) {
+        if (half > 2 * ray.reach) continue;
+        if ((x - ray.x - ray.dx * half / 2) ** 2 +
+            (y - ray.y - ray.dy * half / 2) ** 2 < 0.25) {
+          out.commands.splice(first);
+          return;
+        }
+      }
+    }
+  }
+}
+
 // ==== Official tank driving kit (copy at the start or end of a strategy) ====
 // The platform calls the standard act(o) entry and receives {commands, speech, loadout?}.
 // This adapter exposes onIdle(me, rivals, game) and calls it when the queue is empty.
@@ -1029,6 +1063,7 @@ function act(o) {
   queueNextTickShield(context[0], context[1], context[2], out);
   evadeOwnShell(context[0], context[1], context[2], out);
   refreshBeforeAlignedThirdTick(context[0], context[1], context[2], out);
+  refreshBeforeDoubleTurn(context[0], context[1], context[2], out);
   recordPossibleOwnShots(context[0], context[2], out);
   return out;
 }
