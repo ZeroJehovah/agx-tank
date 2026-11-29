@@ -2,7 +2,7 @@
  * 方法类别: 规则与状态机
  * 核心思路: 争夺星核和补给前，比较短距离移动中的炮弹、爆炸和受瞄准风险。
  * 数据与训练: 只使用比赛提供的观察；没有训练参数。
- * 本版改动: 普通对射让位于可见星核；低血无保护时优先拉开近敌距离，保留短距离收割、补血与移动中射击。
+ * 本版改动: 撤离后短暂保留近期合法敌方位置，避免刚失去视野就返回近战范围；继续优先抢星、补血与移动中射击。
 END */
 // Based on the official Controller example for AGX tank rsi-tank-3.1.
 // https://agx.cool/#/docs/tank
@@ -687,6 +687,20 @@ function vulnerableRange(me) {
 }
 
 let retreatMemory = null;
+function recentRetreatRivals(me, rivals, game) {
+  if (!retreatMemory || !vulnerableRange(me)) return rivals;
+  const visible = new Set(rivals.map(r => r.seat)), nearby = [...rivals];
+  // Losing sight does not mean the fight has ended. Reuse only the existing
+  // eight-tick legal history after a retreat; it never supplies shot targets.
+  for (const [seat, old] of recentRivalGuardMemory) {
+    const age = game.tick - old.tick;
+    if (age < 1 || age > 8 || visible.has(seat) ||
+        !game.scoreboard.some(r => r.seat === seat && r.alive && r.lives > 0)) continue;
+    nearby.push(old.rival);
+  }
+  return nearby;
+}
+
 function retreatPlan(me, game, rivals, avoid) {
   const reach = vulnerableRange(me);
   if (!reach) return null;
@@ -739,13 +753,14 @@ function strategicPlan(me, game, nearest, shots, occupied, blast, rivals = []) {
   const finisher = shots?.finisher && shots.elapsed <= 2;
   if (finisher && (me.hp > 1 || me.shieldHp || me.effects?.spawn_guard || me.skillCd === 0))
     return {dir: null, shoot: true, objective: 'finisher'};
-  const retreat = retreatPlan(me, game, rivals, avoid);
+  const spacingRivals = recentRetreatRivals(me, rivals, game);
+  const retreat = retreatPlan(me, game, spacingRivals, avoid);
   if (retreat) return retreat;
   // Do not re-enter the same close fight on the next pickup decision. Keep
   // this space until HP/protection recovers; nearby repair above remains an
   // option, and tactical risk can still veto its first step.
   const spacing = retreatMemory ? vulnerableRange(me) : 0, navigationAvoid = new Set(avoid);
-  if (spacing) for (const rival of rivals) {
+  if (spacing) for (const rival of spacingRivals) {
     const r = committedMove(rival, true), radius = Math.ceil(spacing);
     for (let y = Math.max(0, Math.floor(r.cy) - radius); y <= Math.min(game.size - 1, Math.floor(r.cy) + radius); y++)
       for (let x = Math.max(0, Math.floor(r.cx) - radius); x <= Math.min(game.size - 1, Math.floor(r.cx) + radius); x++)

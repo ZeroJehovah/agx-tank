@@ -1,0 +1,427 @@
+{
+  "job": "4c7509ee-f378-4493-83e7-6c271c679d0e",
+  "seat": 2,
+  "derivation": "Three recorded legal input states; first selected input receives only its earlier legally observed cached map. This short sequence does not reconstruct full earlier policy memory or an alternate match.",
+  "rows": [
+    {
+      "step": 813,
+      "observation": {
+        "tick": 813,
+        "first": false,
+        "size": 21,
+        "center": [
+          10.5,
+          10.5
+        ],
+        "me": {
+          "seat": 2,
+          "x": 4.5,
+          "y": 8.5,
+          "cell": [
+            4,
+            8
+          ],
+          "moving": false,
+          "hull": 2,
+          "turret": 3,
+          "hp": 1,
+          "ammo": 4,
+          "fireCd": 0,
+          "reload": 0,
+          "skill": "shield",
+          "skillCd": 45,
+          "effects": {},
+          "shieldHp": 0,
+          "pierce": false,
+          "bombCd": 0,
+          "bombActive": false,
+          "lives": 1,
+          "score": 10,
+          "kills": 0,
+          "deaths": 2,
+          "stars": 4
+        },
+        "rivals": [
+          {
+            "seat": 1,
+            "x": 7.1667,
+            "y": 10.5,
+            "cell": [
+              7,
+              10
+            ],
+            "moving": true,
+            "hull": 3,
+            "turret": 2,
+            "hp": 2,
+            "effects": {}
+          }
+        ],
+        "board": [
+          [
+            0,
+            11,
+            1,
+            1
+          ],
+          [
+            1,
+            17,
+            1,
+            1
+          ],
+          [
+            2,
+            10,
+            1,
+            1
+          ],
+          [
+            3,
+            18,
+            1,
+            0
+          ]
+        ],
+        "shells": [],
+        "pickups": [
+          [
+            "ammo",
+            17.5,
+            1.5
+          ],
+          [
+            "ammo",
+            19.5,
+            17.5
+          ],
+          [
+            "ammo",
+            3.5,
+            19.5
+          ],
+          [
+            "ammo",
+            9.5,
+            1.5
+          ],
+          [
+            "ammo",
+            19.5,
+            9.5
+          ],
+          [
+            "ammo",
+            11.5,
+            19.5
+          ],
+          [
+            "ammo",
+            1.5,
+            11.5
+          ]
+        ],
+        "bombs": [],
+        "events": [],
+        "map": [
+          "sssssssssssssssssssss",
+          "s......b..mg........s",
+          "s...m.m.....gwgb....s",
+          "s....m.s.mb.s.bw....s",
+          "s....s.gb.gb......m.s",
+          "s.bw.gs.ssw.gbbgsm..s",
+          "s.gb...........s..m.s",
+          "s.w..b...w.wb...gs.bs",
+          "s.gs.g...sw...msb...s",
+          "sg..b..w....sw.s.m..s",
+          "sm..gw..w...w..wg...s",
+          "s....s.ws....w.....gs",
+          "s...bsm...ws.b.g.sg.s",
+          "s..sg....w.w...b..w.s",
+          "s....sb.......bb.bg.s",
+          "s..msgbbg.wss.sg.wb.s",
+          "s........bg.bg.s....s",
+          "s....wb.s.bm.s.m....s",
+          "s....bgwg.....m.m...s",
+          "s........gm..b......s",
+          "sssssssssssssssssssss"
+        ]
+      },
+      "recorded_action": {
+        "commands": [
+          {
+            "type": "fire"
+          },
+          {
+            "type": "turn",
+            "side": "right"
+          },
+          {
+            "type": "turn",
+            "side": "right"
+          },
+          {
+            "type": "go"
+          }
+        ],
+        "speech": []
+      },
+      "map_last_observed_at": 805
+    },
+    {
+      "step": 816,
+      "observation": {
+        "tick": 816,
+        "first": false,
+        "size": 21,
+        "center": [
+          10.5,
+          10.5
+        ],
+        "me": {
+          "seat": 2,
+          "x": 4.5,
+          "y": 8.1667,
+          "cell": [
+            4,
+            7
+          ],
+          "moving": true,
+          "hull": 0,
+          "turret": 3,
+          "hp": 1,
+          "ammo": 3,
+          "fireCd": 2,
+          "reload": 9,
+          "skill": "shield",
+          "skillCd": 42,
+          "effects": {},
+          "shieldHp": 0,
+          "pierce": false,
+          "bombCd": 0,
+          "bombActive": false,
+          "lives": 1,
+          "score": 10,
+          "kills": 0,
+          "deaths": 2,
+          "stars": 4
+        },
+        "rivals": [
+          {
+            "seat": 0,
+            "x": 9.5,
+            "y": 10.8333,
+            "cell": [
+              9,
+              10
+            ],
+            "moving": true,
+            "hull": 0,
+            "turret": 1,
+            "hp": 1,
+            "effects": {}
+          }
+        ],
+        "board": [
+          [
+            0,
+            11,
+            1,
+            1
+          ],
+          [
+            1,
+            17,
+            1,
+            1
+          ],
+          [
+            2,
+            10,
+            1,
+            1
+          ],
+          [
+            3,
+            18,
+            1,
+            0
+          ]
+        ],
+        "shells": [],
+        "pickups": [
+          [
+            "ammo",
+            17.5,
+            1.5
+          ],
+          [
+            "ammo",
+            19.5,
+            17.5
+          ],
+          [
+            "ammo",
+            3.5,
+            19.5
+          ],
+          [
+            "ammo",
+            9.5,
+            1.5
+          ],
+          [
+            "ammo",
+            19.5,
+            9.5
+          ],
+          [
+            "ammo",
+            11.5,
+            19.5
+          ],
+          [
+            "ammo",
+            1.5,
+            11.5
+          ]
+        ],
+        "bombs": [],
+        "events": []
+      },
+      "recorded_action": {
+        "commands": [
+          {
+            "type": "wait"
+          }
+        ],
+        "speech": []
+      },
+      "map_last_observed_at": 805
+    },
+    {
+      "step": 819,
+      "observation": {
+        "tick": 819,
+        "first": false,
+        "size": 21,
+        "center": [
+          10.5,
+          10.5
+        ],
+        "me": {
+          "seat": 2,
+          "x": 4.5,
+          "y": 7.5,
+          "cell": [
+            4,
+            7
+          ],
+          "moving": false,
+          "hull": 0,
+          "turret": 3,
+          "hp": 1,
+          "ammo": 3,
+          "fireCd": 0,
+          "reload": 6,
+          "skill": "shield",
+          "skillCd": 39,
+          "effects": {},
+          "shieldHp": 0,
+          "pierce": false,
+          "bombCd": 0,
+          "bombActive": false,
+          "lives": 1,
+          "score": 10,
+          "kills": 0,
+          "deaths": 2,
+          "stars": 4
+        },
+        "rivals": [],
+        "board": [
+          [
+            0,
+            11,
+            1,
+            1
+          ],
+          [
+            1,
+            17,
+            1,
+            1
+          ],
+          [
+            2,
+            10,
+            1,
+            1
+          ],
+          [
+            3,
+            18,
+            1,
+            0
+          ]
+        ],
+        "shells": [],
+        "pickups": [
+          [
+            "ammo",
+            17.5,
+            1.5
+          ],
+          [
+            "ammo",
+            19.5,
+            17.5
+          ],
+          [
+            "ammo",
+            3.5,
+            19.5
+          ],
+          [
+            "ammo",
+            9.5,
+            1.5
+          ],
+          [
+            "ammo",
+            19.5,
+            9.5
+          ],
+          [
+            "ammo",
+            11.5,
+            19.5
+          ],
+          [
+            "ammo",
+            1.5,
+            11.5
+          ]
+        ],
+        "bombs": [],
+        "events": []
+      },
+      "recorded_action": {
+        "commands": [
+          {
+            "type": "turn",
+            "side": "right"
+          },
+          {
+            "type": "turn",
+            "side": "right"
+          },
+          {
+            "type": "go"
+          }
+        ],
+        "speech": []
+      },
+      "map_last_observed_at": 805
+    }
+  ]
+}
