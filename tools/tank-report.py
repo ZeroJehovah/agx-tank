@@ -106,6 +106,20 @@ def read_trace(path):
     return meta, outcome, count
 
 
+def spawn_guard_ticks(replay, seat):
+    frames = {f["source_tick"]: f["state"] for f in replay["streams"]["public_frames"]}
+    events = replay["streams"]["public_events"]
+    respawns = {r["frame"] for r in events if r["event"]["type"] == "respawn" and r["event"].get("seat") == seat}
+    damage_ticks = {r["frame"] for r in events if r["event"]["type"] in ("hit", "shield_block")
+                    and r["event"].get("target") == seat}
+    covered = set()
+    for tick in damage_ticks:
+        before = next(t for t in frames[max(0, tick - 1)]["tanks"] if t["seat"] == seat)
+        if tick in respawns or before.get("effects", {}).get("spawn_guard", 0) > 0:
+            covered.add(tick)
+    return covered
+
+
 def game_summary(trace):
     meta, result, calls = read_trace(trace)
     version = meta["participants"][0]
@@ -123,6 +137,8 @@ def game_summary(trace):
     rejected = Counter()
     pickups, skills = Counter(), Counter()
     shell_hits = hit_events_taken = shield_blocks = shield_absorbed = 0
+    active_shield_blocks = active_shield_absorbed = spawn_guard_blocks = spawn_guard_absorbed = 0
+    guarded = spawn_guard_ticks(replay, seat)
     shots, terminal = set(), {}
     enemy_hit_shells, self_hit_shells = set(), set()
     eliminated_at = None
@@ -151,6 +167,12 @@ def game_summary(trace):
         elif e["type"] == "shield_block" and e.get("target") == seat:
             shield_blocks += 1
             shield_absorbed += e["absorbed"]
+            if row["frame"] in guarded:
+                spawn_guard_blocks += 1
+                spawn_guard_absorbed += e["absorbed"]
+            else:
+                active_shield_blocks += 1
+                active_shield_absorbed += e["absorbed"]
         elif e["type"] == "eliminated" and e.get("seat") == seat:
             eliminated_at = row["frame"]
     return {
@@ -162,6 +184,8 @@ def game_summary(trace):
         "shell_hit_events_dealt": shell_hits, "hit_events_taken": hit_events_taken, "rejected": dict(rejected),
         "pickups": dict(sorted(pickups.items())), "skills": dict(sorted(skills.items())),
         "shield_blocks": shield_blocks, "shield_absorbed": shield_absorbed,
+        "active_shield_blocks": active_shield_blocks, "active_shield_absorbed": active_shield_absorbed,
+        "spawn_guard_blocks": spawn_guard_blocks, "spawn_guard_absorbed": spawn_guard_absorbed,
     }
 
 
@@ -193,6 +217,8 @@ def main():
             "mean_repair_pickups": round(sum(g["pickups"].get("repair", 0) for g in games) / n, 3),
             "mean_shield_uses": round(sum(g["skills"].get("shield", 0) for g in games) / n, 3),
             "mean_shield_absorbed": round(sum(g["shield_absorbed"] for g in games) / n, 3),
+            "mean_active_shield_absorbed": round(sum(g["active_shield_absorbed"] for g in games) / n, 3),
+            "mean_spawn_guard_absorbed": round(sum(g["spawn_guard_absorbed"] for g in games) / n, 3),
             "mean_survival_ticks": round(sum(g["eliminated_at"] if g["eliminated_at"] is not None
                                              else g["steps"] for g in games) / n, 3),
             "shots": shots,

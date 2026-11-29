@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const {test} = require('node:test');
-const {skillAt, filterCooldown, cooldownAt, fixedAbsorption} = require('../tools/audit-tank-shield-resources.cjs');
+const {skillAt, filterCooldown, cooldownAt, spawnGuardTicks, fixedAbsorption} = require('../tools/audit-tank-shield-resources.cjs');
 const {filterRecordedLifetime} = require('../tools/audit-tank-fire-cooldown.cjs');
 const hit = (frame, damage = 1) => ({frame, event: {type: 'hit', target: 0, damage}});
 
@@ -59,4 +59,29 @@ test('two queued body commands before a skill require a fuller body model', () =
 test('a body behind a second gun prefix cannot execute in the current tick', () => {
   assert.throws(() => skillAt({tick: 67, me: {deaths: 0, moving: false}},
     {commands: [{type: 'aim', dir: 4}, {type: 'fire'}, {type: 'turn', side: 'left'}, {type: 'skill'}]}), /not ready/);
+});
+
+test('the real214-style spawn block is separate from active shield capacity', () => {
+  const replay = {streams:{public_frames:[
+    {source_tick:213,state:{tanks:[{seat:0,effects:{spawn_guard:6}}]}},
+    {source_tick:214,state:{tanks:[{seat:0,effects:{spawn_guard:5}}]}},
+  ],public_events:[hit(214),{frame:214,event:{type:'shield_block',target:0,absorbed:1}}]}};
+  const guards = spawnGuardTicks(replay,0);
+  assert.deepEqual([...guards],[214]);
+  assert.deepEqual([...fixedAbsorption([{tick:68}],replay.streams.public_events,0,guards)],[]);
+});
+
+test('damage uses the last pre-update guard tick and a same-tick respawn', () => {
+  const replay = {streams:{public_frames:[
+    {source_tick:199,state:{tanks:[{seat:0,alive:false}]}},
+    {source_tick:200,state:{tanks:[{seat:0,effects:{spawn_guard:19}}]}},
+    {source_tick:218,state:{tanks:[{seat:0,effects:{spawn_guard:1}}]}},
+    {source_tick:219,state:{tanks:[{seat:0}]}},
+    {source_tick:220,state:{tanks:[{seat:0}]}},
+  ],public_events:[{frame:200,event:{type:'respawn',seat:0}},hit(200),hit(219),hit(220)]}};
+  assert.deepEqual([...spawnGuardTicks(replay,0)],[200,219]);
+});
+
+test('original spawn protection leaves both active shield points available', () => {
+  assert.deepEqual([...fixedAbsorption([{tick:10}],[hit(11),hit(12,2)],0,new Set([11]))],[[12,2]]);
 });

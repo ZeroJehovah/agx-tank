@@ -42,7 +42,24 @@ function cooldownAt(tick, skills, afterUpdate = false) {
   return previous ? Math.max(0, previous.tick + 120 - tick - Number(afterUpdate)) : 0;
 }
 
-function fixedAbsorption(skills, events, seat) {
+function spawnGuardTicks(replay, seat) {
+  const frames = new Map(replay.streams.public_frames.map(f => [f.source_tick, f.state]));
+  const events = replay.streams.public_events;
+  const respawns = new Set(events.filter(e => e.event.type === 'respawn' && e.event.seat === seat).map(e => e.frame));
+  const damageTicks = new Set(events.filter(e => ['hit', 'shield_block'].includes(e.event.type)
+    && e.event.target === seat).map(e => e.frame));
+  const covered = new Set();
+  for (const tick of damageTicks) {
+    const before = frames.get(Math.max(0, tick - 1))?.tanks.find(t => t.seat === seat);
+    assert(before, `Missing pre-damage spawn protection at tick ${tick}`);
+    // Damage happens before the end-of-tick decrement. The last protected
+    // tick can have no guard in its post-update frame; a respawn starts it now.
+    if (respawns.has(tick) || (before.effects?.spawn_guard || 0) > 0) covered.add(tick);
+  }
+  return covered;
+}
+
+function fixedAbsorption(skills, events, seat, guardTicks = new Set()) {
   const activation = new Set(skills.map(s => s.tick)), ticks = new Map();
   for (const e of events) {
     if (!ticks.has(e.frame)) ticks.set(e.frame, []);
@@ -53,7 +70,8 @@ function fixedAbsorption(skills, events, seat) {
   let expires = -1, hp = 0;
   for (const [tick, rows] of [...ticks].sort((a, b) => a[0] - b[0])) {
     if (activation.has(tick)) { expires = tick + 30; hp = 2; }
-    const power = rows.filter(e => e.type === 'hit' && e.target === seat).reduce((n, e) => n + e.damage, 0);
+    const power = guardTicks.has(tick) ? 0 :
+      rows.filter(e => e.type === 'hit' && e.target === seat).reduce((n, e) => n + e.damage, 0);
     const value = tick < expires ? Math.min(hp, power) : 0;
     hp -= value;
     if (value) absorbed.set(tick, value);
@@ -94,10 +112,15 @@ function audit(file, baseline, candidate) {
     assert.equal(tank.skill_cd, cooldownAt(frame.source_tick, schedules[0].accepted, true),
       `${meta.job_id}:${frame.source_tick} frame cooldown mismatch`);
   }
-  const absorbed = schedules.map(s => fixedAbsorption(s.accepted, events, version.seat));
-  const recorded = new Map();
+  const guardTicks = spawnGuardTicks(replay, version.seat);
+  const absorbed = schedules.map(s => fixedAbsorption(s.accepted, events, version.seat, guardTicks));
+  const recorded = new Map(), guardRecorded = new Map(), allRecorded = new Map();
   for (const e of events.filter(e => e.event.type === 'shield_block' && e.event.target === version.seat && e.event.absorbed > 0))
-    recorded.set(e.frame, (recorded.get(e.frame) || 0) + e.event.absorbed);
+  {
+    allRecorded.set(e.frame, (allRecorded.get(e.frame) || 0) + e.event.absorbed);
+    const target = guardTicks.has(e.frame) ? guardRecorded : recorded;
+    target.set(e.frame, (target.get(e.frame) || 0) + e.event.absorbed);
+  }
   assert.deepEqual(absorbed[0], recorded, 'Original shield capacity does not reproduce referee absorption');
   const key = s => `${s.life}:${s.tick}`, old = new Set(schedules[0].accepted.map(key)), next = new Set(schedules[1].accepted.map(key));
   const added = schedules[1].accepted.filter(s => !old.has(key(s))), missing = schedules[0].accepted.filter(s => !next.has(key(s)));
@@ -112,7 +135,8 @@ function audit(file, baseline, candidate) {
     candidate_accepted_skills: schedules[1].accepted.length, candidate_cooldown_rejections: schedules[1].rejected.length,
     candidate_lifetime_cancellations: lifetime[1].canceled.length, accepted_added: added.length, accepted_parent_missing: missing.length,
     increased_fixed_absorption: increased.reduce((n, e) => n + e.points, 0), decreased_fixed_absorption: decreased.reduce((n, e) => n + e.points, 0),
-    schedules, lifetime, capacity: {recorded: [...recorded], candidate: [...absorbed[1]], increased, decreased}, added, missing};
+    schedules, lifetime, capacity: {recorded: [...recorded], candidate: [...absorbed[1]], increased, decreased,
+      spawn_guard: [...guardRecorded], all_recorded: [...allRecorded]}, added, missing};
 }
 
 function main(args) {
@@ -130,10 +154,11 @@ function main(args) {
   const describe = ({script, ...p}) => p;
   console.log(JSON.stringify({baseline: describe(baselinePolicy), candidate: describe(candidatePolicy), traces,
     limitation: 'Fixed original-input skill proposals retain original hits and deaths. Shield cooldown survives revival; '
-      + 'capacity is limited to two points and thirty ticks. No resource feedback, new movement, survival or ranks are simulated.'}, null, 2));
+      + 'capacity is limited to two points and thirty ticks; original spawn protection is separated and does not spend active capacity. '
+      + 'No resource feedback, new movement, survival or ranks are simulated.'}, null, 2));
 }
 
-module.exports = {skillAt, filterCooldown, cooldownAt, fixedAbsorption, audit};
+module.exports = {skillAt, filterCooldown, cooldownAt, spawnGuardTicks, fixedAbsorption, audit};
 if (require.main === module) {
   try { main(process.argv.slice(2)); }
   catch (e) { console.error(e.message); process.exitCode = 1; }
