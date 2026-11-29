@@ -5,17 +5,31 @@ const fixture=JSON.parse(fs.readFileSync(path.join(__dirname,'fixtures/combined-
 const observe=()=>structuredClone(fixture.observation);
 const act=o=>JSON.parse(JSON.stringify(new vm.Script(source+'\nact').runInNewContext({})(o).commands));
 const combined=[{type:'aim',dir:6},{type:'fire'},{type:'go'}];
+function inspect(o) {
+  const code=source+`
+    let planBeforeRefresh;
+    const originalRefresh=refreshTwoHpBody;
+    refreshTwoHpBody=(me,rivals,game,out)=>{
+      planBeforeRefresh=JSON.parse(JSON.stringify(out.commands));
+      return originalRefresh(me,rivals,game,out);
+    };
+    (o)=>({commands:act(o).commands,planned:planBeforeRefresh});`;
+  return JSON.parse(JSON.stringify(new vm.Script(code).runInNewContext({})(o)));
+}
 
 test('reroute the reserved next tile while preserving the earlier committed-path interception',()=>{
-  // The rival is moving east into (13.5,12.5). Continue west instead of
-  // turning north there. The ongoing move still ends at (13.5,13.5), so
-  // aim west at 291, fire at 292 and clash at (12.5,13.5) in its second half.
-  assert.deepEqual(act(observe()),combined);
+  // The reserved tile still changes the planned route to west. The current
+  // move and interception finish before the body can start; refresh then.
+  const result=inspect(observe());
+  assert.deepEqual(result.planned,combined);
+  assert.deepEqual(result.commands,combined.slice(0,2));
 });
 
 test('final-cooldown interception survives the destination replan',()=>{
   const o=observe();o.me.fireCd=1;
-  assert.deepEqual(act(o),combined);
+  const result=inspect(o);
+  assert.deepEqual(result.planned,combined);
+  assert.deepEqual(result.commands,combined.slice(0,2));
 });
 
 test('replanning queues a ready shield exactly once before the body action',()=>{
@@ -32,7 +46,9 @@ test('replanning queues a ready shield exactly once before the body action',()=>
   assert.deepEqual(commands.filter(c=>['turn','go'].includes(c.type)),[{type:'go'}]);
 });
 
-test('empty ammunition retains the alternate route without adding a shot',()=>{
+test('empty ammunition retains the alternate plan and refreshes without adding a shot',()=>{
   const o=observe();o.me.ammo=0;
-  assert.deepEqual(act(o),[{type:'go'}]);
+  const result=inspect(o);
+  assert.deepEqual(result.planned,[{type:'go'}]);
+  assert.deepEqual(result.commands,[]);
 });

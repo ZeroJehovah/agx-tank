@@ -150,7 +150,8 @@ for (const fixture of cooldownInterceptFixtures) {
     const out = agent()(structuredClone(fixture.observation));
     assert.deepEqual(JSON.parse(JSON.stringify(out.commands.slice(0, 2))), fixture.expected.slice(0, 2));
     assert.deepEqual(shotAt(fixture.observation, out), shotAt(fixture.observation, {commands: fixture.expected}));
-    assert.equal(types(out).filter(type => type === 'go').length, 1);
+    const expected=fixture.expected_with_two_hp_refresh||fixture.expected;
+    assert.deepEqual(JSON.parse(JSON.stringify(out.commands)),expected);
   });
 }
 

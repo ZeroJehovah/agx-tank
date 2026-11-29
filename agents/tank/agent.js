@@ -2,7 +2,7 @@
  * 方法类别: 规则与状态机
  * 核心思路: 争夺星核和补给前，比较短距离移动中的炮弹、爆炸和受瞄准风险。
  * 数据与训练: 只使用比赛提供的观察；没有训练参数。
- * 本版改动: 保留中央得分与撤离原格避让；可选射击短时返弹时，一血或只瞄向静止有盾对手则取消开火。
+ * 本版改动: 保留中央得分、撤离避让与短时返弹过滤；两血移动余两拍时，近拍炮线或爆炸威胁下先重新观察再排车身。
 END */
 // Based on the official Controller example for AGX tank rsi-tank-3.1.
 // https://agx.cool/#/docs/tank
@@ -1318,6 +1318,64 @@ function skipFastOwnReturn(me, rivals, game, out) {
   }
 }
 
+// The current move finishes before the earliest next body command. A short
+// gun-only packet can refresh the observation at that same body-ready tick.
+// Preserve existing guns and skills; no shield is spent on a possible shot.
+function refreshTwoHpBody(me, rivals, game, out) {
+  if (me.skill !== 'shield' || me.hp !== 2 || me.shieldHp || me.effects?.boost ||
+      (me.effects?.spawn_guard || 0) >= 3 || committedMove(me).remaining !== 2 ||
+      out.commands.some(c => c.type === 'skill')) return;
+  const isBody = c => ['turn', 'go', 'wait'].includes(c.type);
+  const first = out.commands.findIndex(isBody);
+  if (first < 0 || first > 2 ||
+      !out.commands.slice(0, first).every(c => ['aim', 'fire', 'bomb'].includes(c.type))) return;
+  const body = out.commands.slice(first);
+  const waiting = body.length === 1 && body[0].type === 'wait';
+  if (!waiting && (body[body.length - 1].type !== 'go' ||
+      body.slice(0, -1).some(c => c.type !== 'turn'))) return;
+  let dir = waiting ? null : me.hull;
+  if (!waiting) for (const c of body.slice(0, -1))
+    dir = (dir + (c.side === 'right' ? 1 : 3)) % 4;
+  const points = motion(me, dir, 3), guard = me.effects?.spawn_guard || 0;
+  const touches = (p, x, y) => (p[0] - x) ** 2 + (p[1] - y) ** 2 < 0.25;
+  for (const shell of shellRays(me, game, rivals)) {
+    for (let half = 1; half <= 6; half++) {
+      const tick = Math.ceil(half / 2);
+      if (tick <= guard) continue;
+      const p = points[tick * 2], bounce = shell.ricochet[half];
+      if ((half <= shell.samples && touches(p, shell.x + shell.dx * half / 2,
+          shell.y + shell.dy * half / 2)) || (bounce && touches(p, bounce[0], bounce[1]))) {
+        out.commands.splice(first);
+        return;
+      }
+    }
+  }
+  for (const bomb of blastZones(game).bombs) {
+    const tick = bomb.fuse;
+    if (tick < 1 || tick > 3 || tick <= guard) continue;
+    const p = points[tick * 2];
+    if (bomb.cells.has(key(Math.floor(p[0]), Math.floor(p[1])))) {
+      out.commands.splice(first);
+      return;
+    }
+  }
+  // Keep each currently observed muzzle's legal launch interval. Do not
+  // invent a turret turn, extra rival move, or hidden gun resource value.
+  for (const ray of reactionRays(game, rivals, false, true)) {
+    for (let launch = ray.fireAt; launch <= Math.min(3, ray.lastLaunch); launch++) {
+      const lastHalf = Math.min(2 * (3 - launch + 1), 2 * ray.reach);
+      for (let half = 1; half <= lastHalf; half++) {
+        const tick = launch - 1 + Math.ceil(half / 2);
+        if (tick <= guard) continue;
+        if (touches(points[tick * 2], ray.x + ray.dx * half / 2, ray.y + ray.dy * half / 2)) {
+          out.commands.splice(first);
+          return;
+        }
+      }
+    }
+  }
+}
+
 // ==== Official tank driving kit (copy at the start or end of a strategy) ====
 // The platform calls the standard act(o) entry and receives {commands, speech, loadout?}.
 // This adapter exposes onIdle(me, rivals, game) and calls it when the queue is empty.
@@ -1409,6 +1467,7 @@ function act(o) {
   guardRecentRivalWait(context[0], context[1], context[2], out);
   stageForStars(context[0], context[1], context[2], out);
   skipFastOwnReturn(context[0], context[1], context[2], out);
+  refreshTwoHpBody(context[0], context[1], context[2], out);
   recordPossibleOwnShots(context[0], context[2], out);
   recordRetreatStep(context[0], context[1], context[2], out);
   return out;
