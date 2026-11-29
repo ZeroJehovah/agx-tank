@@ -2,7 +2,7 @@
  * 方法类别: 规则与状态机
  * 核心思路: 争夺星核和补给前，比较短距离移动中的炮弹、爆炸和受瞄准风险。
  * 数据与训练: 只使用比赛提供的观察；没有训练参数。
- * 本版改动: 对手沿已开始移动的当前炮线可能在第三拍接触时先重新观察，保留原炮组。
+ * 本版改动: 满血且炮弹储备充足时，按此前合法星核位置选择更近的等待格。
 END */
 // Based on the official Controller example for AGX tank rsi-tank-3.1.
 // https://agx.cool/#/docs/tank
@@ -944,6 +944,87 @@ function refreshBeforeAlignedThirdTick(me, rivals, game, out) {
   }
 }
 
+const starStageSites = new Map();
+let starStageTick = -1;
+function rememberStarSites(game) {
+  if (game.tick < starStageTick) starStageSites.clear();
+  starStageTick = game.tick;
+  for (const p of game.pickups) if (p.kind === 'star') {
+    const cell = [Math.floor(p.x), Math.floor(p.y)];
+    starStageSites.set(key(...cell), cell);
+  }
+}
+
+function starStageDistances(game, goal) {
+  const n = game.size, distances = new Int16Array(n * n).fill(-1);
+  const first = goal[1] * n + goal[0], queue = [first];
+  distances[first] = 0;
+  for (let head = 0; head < queue.length; head++) {
+    const id = queue[head], x = id % n, y = Math.floor(id / n);
+    for (const [dx, dy] of DIRS4) {
+      const nx = x + dx, ny = y + dy, next = ny * n + nx;
+      if (!game.passable(nx, ny) || distances[next] !== -1) continue;
+      distances[next] = distances[id] + 1;
+      queue.push(next);
+    }
+  }
+  return distances;
+}
+
+function starStageScore(maps, id) {
+  let max = 0, sum = 0;
+  for (const distances of maps) {
+    if (distances[id] < 0) return null;
+    max = Math.max(max, distances[id]); sum += distances[id];
+  }
+  return {max, sum};
+}
+
+function betterStarWaitingCell(me, game) {
+  const sites = Array.from(starStageSites.values()).filter(p => game.passable(...p));
+  if (sites.length < 3) return null;
+  const n = game.size, maps = sites.map(p => starStageDistances(game, p));
+  const own = starStageDistances(game, me.cell), current = starStageScore(maps, me.cell[1] * n + me.cell[0]);
+  if (!current) return null;
+  let best = null;
+  for (let id = 0; id < own.length; id++) {
+    if (own[id] < 0 || own[id] > 3) continue;
+    const score = starStageScore(maps, id);
+    if (!score) continue;
+    if (!best || score.max < best.max || (score.max === best.max &&
+        (score.sum < best.sum || (score.sum === best.sum && own[id] < best.travel)))) {
+      best = {...score, cell: [id % n, Math.floor(id / n)], travel: own[id]};
+    }
+  }
+  if (!best || best.max >= current.max) return null;
+  const path = route(game, me.cell, (x, y) => x === best.cell[0] && y === best.cell[1], new Set());
+  if (!path || path.dir === null) return null;
+  return {...best, current, dir: path.dir};
+}
+
+// Reposition only an otherwise idle, well supplied tank. Star sites come from
+// this game's earlier legal observations; future spawns are not assumed.
+function stageForStars(me, rivals, game, out) {
+  rememberStarSites(game);
+  if (me.skill !== 'shield' || me.hp !== 3 || me.ammo < 3 || me.moving || me.effects?.boost ||
+      rivals.length || game.shells.length || game.bombs.length || game.pickups.some(p => p.kind === 'star') ||
+      out.commands.length !== 1 || out.commands[0].type !== 'wait' ||
+      (!me.shieldHp && me.skillCd !== 0)) return;
+  const best = betterStarWaitingCell(me, game);
+  if (!best) return;
+  const firstStepTicks = turns(me.hull, best.dir) + 3;
+  if (me.shieldHp && (me.effects?.shield || 0) < firstStepTicks) return;
+  const commands = [];
+  let hull = me.hull;
+  while (hull !== best.dir) {
+    const side = (best.dir - hull + 4) % 4 === 3 ? 'left' : 'right';
+    commands.push({type: 'turn', side});
+    hull = (hull + (side === 'right' ? 1 : 3)) % 4;
+  }
+  commands.push({type: 'go'});
+  out.commands.splice(0, 1, ...commands);
+}
+
 // ==== Official tank driving kit (copy at the start or end of a strategy) ====
 // The platform calls the standard act(o) entry and receives {commands, speech, loadout?}.
 // This adapter exposes onIdle(me, rivals, game) and calls it when the queue is empty.
@@ -1029,6 +1110,7 @@ function act(o) {
   queueNextTickShield(context[0], context[1], context[2], out);
   evadeOwnShell(context[0], context[1], context[2], out);
   refreshBeforeAlignedThirdTick(context[0], context[1], context[2], out);
+  stageForStars(context[0], context[1], context[2], out);
   recordPossibleOwnShots(context[0], context[2], out);
   return out;
 }
