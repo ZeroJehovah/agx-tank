@@ -2,7 +2,7 @@
  * 方法类别: 规则与状态机
  * 核心思路: 争夺星核和补给前，比较短距离移动中的炮弹、爆炸和受瞄准风险。
  * 数据与训练: 只使用比赛提供的观察；没有训练参数。
- * 本版改动: 保留中央得分、撤离避让与短时返弹过滤；两血移动余两拍时，近拍炮线或爆炸威胁下先重新观察再排车身。
+ * 本版改动: 保留两血提前观察；对手刚离开视野时，继续已开始的短撤离目标，避免未到出口就掉头。
 END */
 // Based on the official Controller example for AGX tank rsi-tank-3.1.
 // https://agx.cool/#/docs/tank
@@ -688,6 +688,67 @@ function vulnerableRange(me) {
 
 let retreatMemory = null;
 let retreatSteps = [];
+let retreatGoalMemory = null;
+
+function continueRetreatGoal(me, rivals, game, avoid) {
+  const goal = retreatGoalMemory;
+  if (!goal) return null;
+  if (game.tick <= goal.tick || game.tick > goal.expires || me.lives !== goal.lives ||
+      me.hp > goal.hp || !vulnerableRange(me) ||
+      (me.cell[0] === goal.goal[0] && me.cell[1] === goal.goal[1])) {
+    retreatGoalMemory = null;
+    return null;
+  }
+  // Confirm the issued first step from legal own motion before continuing it.
+  if (me.cell[0] !== goal.exit[0] || me.cell[1] !== goal.exit[1] ||
+      (me.moving && me.hull !== goal.heading)) return null;
+  const visible = new Set(rivals.map(r => r.seat)), enemies = [];
+  for (const seat of goal.enemies) {
+    const old = recentRivalGuardMemory.get(seat);
+    if (visible.has(seat) || !old || game.tick - old.tick < 1 || game.tick - old.tick > 8 ||
+        !game.scoreboard.some(r => r.seat === seat && r.alive && r.lives > 0)) {
+      retreatGoalMemory = null;
+      return null;
+    }
+    enemies.push(committedMove(old.rival, true));
+  }
+  // A nearby visible star remains available before this short continuation.
+  if (pickupRoute(me, game, avoid, 'star', 2)) return null;
+  const path = route(game, me.cell, (x, y) => x === goal.goal[0] && y === goal.goal[1], avoid, 2);
+  if (!path || path.dir === null) {
+    retreatGoalMemory = null;
+    return null;
+  }
+  const next = me.cell.map((v, i) => v + DIRS4[path.dir][i]);
+  if (!enemies.every(r => Math.hypot(next[0] + .5 - r.cx, next[1] + .5 - r.cy) >
+      Math.hypot(me.cell[0] + .5 - r.cx, me.cell[1] + .5 - r.cy))) return null;
+  return {...path, goal: [...goal.goal], retreating: true,
+    continuingRetreat: true, objective: 'retreat_continue'};
+}
+
+function recordRetreatGoal(me, rivals, game, out) {
+  let heading = me.hull;
+  for (const command of out.commands) {
+    if (command.type === 'turn') heading = (heading + (command.side === 'right' ? 1 : 3)) % 4;
+    if (command.type !== 'go') continue;
+    const intent = game.retreatGoalIntent;
+    if (!intent?.retreating || heading !== intent.dir || !intent.goal ||
+        (!intent.continuingRetreat && intent.steps <= 1)) {
+      retreatGoalMemory = null;
+      return;
+    }
+    const old = intent.continuingRetreat ? retreatGoalMemory : null;
+    const enemies = old ? old.enemies : rivals.filter(r => {
+      const move = committedMove(r, true);
+      return Math.hypot(me.x - move.cx, me.y - move.cy) < vulnerableRange(me);
+    }).map(r => r.seat);
+    if (!enemies.length) return;
+    retreatGoalMemory = {tick: game.tick, expires: old ? old.expires : game.tick + 12,
+      lives: me.lives, hp: old ? old.hp : me.hp, heading, enemies: [...enemies],
+      exit: me.cell.map((v, i) => v + DIRS4[heading][i]), goal: [...intent.goal]};
+    return;
+  }
+}
 function recentRetreatCells(me, rivals, game) {
   retreatSteps = retreatSteps.filter(s => game.tick >= s.tick && game.tick - s.tick <= 12 &&
     s.lives === me.lives && me.hp <= s.hp);
@@ -784,6 +845,8 @@ function strategicPlan(me, game, nearest, shots, occupied, blast, rivals = []) {
   const returnAvoid = new Set([...avoid, ...recentRetreatCells(me, rivals, game)]);
   const retreat = retreatPlan(me, game, rivals, returnAvoid);
   if (retreat) return retreat;
+  const continuation = continueRetreatGoal(me, rivals, game, returnAvoid);
+  if (continuation) return continuation;
   // Do not re-enter the same close fight on the next pickup decision. Keep
   // this space until HP/protection recovers; nearby repair above remains an
   // option, and tactical risk can still veto its first step.
@@ -849,6 +912,7 @@ function onIdle(me, rivals, game, avoidCommitted = false) {
   if (avoidCommitted) for (const destination of committedDestinations) occupied.add(destination);
   const attacks = attackOptions(me, game, rivals), blasts = blastZones(game);
   const intent = strategicPlan(me, game, nearest, attacks.best, occupied, blasts.union, rivals);
+  game.retreatGoalIntent = intent;
   game.retreatRequested = intent.retreating === true;
   let dir = intent.dir;
   let shielding = false;
@@ -1452,7 +1516,7 @@ const TankKit = (() => {
   return {step, dirTo, tile};
 })();
 function act(o) {
-  if (o.first) { retreatMemory = null; retreatSteps = []; }
+  if (o.first) { retreatMemory = null; retreatSteps = []; retreatGoalMemory = null; }
   let context;
   const out = TankKit.step(o, (...args) => {
     context = args;
@@ -1468,6 +1532,7 @@ function act(o) {
   stageForStars(context[0], context[1], context[2], out);
   skipFastOwnReturn(context[0], context[1], context[2], out);
   refreshTwoHpBody(context[0], context[1], context[2], out);
+  recordRetreatGoal(context[0], context[1], context[2], out);
   recordPossibleOwnShots(context[0], context[2], out);
   recordRetreatStep(context[0], context[1], context[2], out);
   return out;
