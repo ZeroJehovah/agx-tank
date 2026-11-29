@@ -2,7 +2,7 @@
  * 方法类别: 规则与状态机
  * 核心思路: 争夺星核和补给前，比较短距离移动中的炮弹、爆炸和受瞄准风险。
  * 数据与训练: 只使用比赛提供的观察；没有训练参数。
- * 本版改动: 一血移动结束前准备第三拍来弹的拦截方向，并在车身可用时重新观察，保留原炮组。
+ * 本版改动: 最后一命在空地等待时，为近期失去视野的对手可能炮口提前补盾，保留原炮组和车身。
 END */
 // Based on the official Controller example for AGX tank rsi-tank-3.1.
 // https://agx.cool/#/docs/tank
@@ -1031,6 +1031,56 @@ function prepareRefreshInterception(me, rivals, game, out) {
   }
 }
 
+// Keep only recent legal rival observations. Missing rivals may still move
+// along their last heading; this is a possible firing lane, not a known shot.
+const recentRivalGuardMemory = new Map();
+let recentRivalGuardTick = -1;
+function observeRecentRivals(me, rivals, game) {
+  if (game.tick < recentRivalGuardTick) recentRivalGuardMemory.clear();
+  recentRivalGuardTick = game.tick;
+  for (const [seat, old] of recentRivalGuardMemory)
+    if (game.tick - old.tick > 8) recentRivalGuardMemory.delete(seat);
+  for (const r of rivals) recentRivalGuardMemory.set(r.seat, {
+    tick:game.tick, rival:{...r,cell:[...r.cell],effects:{...r.effects}},
+  });
+}
+
+function recentRivalGuardReason(me, rivals, game, out) {
+  if (me.skill !== 'shield' || me.hp !== 1 || me.lives !== 1 || me.shieldHp || me.skillCd !== 0 ||
+      me.moving || (me.effects?.spawn_guard || 0) > 0 ||
+      game.tile(...me.cell) !== '.' ||
+      out.commands.length !== 1 || out.commands[0].type !== 'wait') return null;
+  const visible = new Set(rivals.map(r=>r.seat));
+  for (const [seat, old] of recentRivalGuardMemory) {
+    const age = game.tick - old.tick;
+    if (age < 2 || age > 8 || visible.has(seat) ||
+        !game.scoreboard.some(r=>r.seat===seat&&r.alive&&r.lives>0)) continue;
+    const r = old.rival, move = committedMove(r, true), [hx,hy] = DIRS4[r.hull];
+    const [dx,dy] = DIRS8[r.turret];
+    const duration = (r.effects?.boost || 0) > age ? 2 : 3;
+    for (let step=0;step<=2;step++) {
+      const x = move.cx+hx*step, y = move.cy+hy*step;
+      if (!game.passable(Math.floor(x),Math.floor(y))) break;
+      // A muzzle can reach the destination on the final movement tick.
+      const ready = Math.max(0,move.remaining+step*duration-1);
+      const launch = Math.max(1,ready-age+1);
+      if (launch>2) continue;
+      const halves = 2*clearRay(game,x,y,dx,dy,2*(3-launch));
+      for (let half=1;half<=halves;half++) {
+        const tick = launch-1+Math.ceil(half/2);
+        if ((me.x-x-dx*half/2)**2+(me.y-y-dy*half/2)**2<.25)
+          return {seat,last_observed:old.tick,age,muzzle:[x,y],launch,impact_tick:tick,half};
+      }
+    }
+  }
+  return null;
+}
+
+function guardRecentRivalWait(me, rivals, game, out) {
+  const reason=recentRivalGuardReason(me,rivals,game,out);
+  if (reason) out.commands.unshift({type:'skill'});
+}
+
 // ==== Official tank driving kit (copy at the start or end of a strategy) ====
 // The platform calls the standard act(o) entry and receives {commands, speech, loadout?}.
 // This adapter exposes onIdle(me, rivals, game) and calls it when the queue is empty.
@@ -1110,6 +1160,7 @@ function act(o) {
   let context;
   const out = TankKit.step(o, (...args) => {
     context = args;
+    observeRecentRivals(...args);
     observeOwnBounces(args[0], args[2]);
     onIdle(...args);
   });
@@ -1117,6 +1168,7 @@ function act(o) {
   evadeOwnShell(context[0], context[1], context[2], out);
   refreshBeforeAlignedThirdTick(context[0], context[1], context[2], out);
   prepareRefreshInterception(context[0], context[1], context[2], out);
+  guardRecentRivalWait(context[0], context[1], context[2], out);
   recordPossibleOwnShots(context[0], context[2], out);
   return out;
 }
