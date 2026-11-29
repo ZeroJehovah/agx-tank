@@ -977,6 +977,24 @@ function refreshPreaimDirections(me, rivals, game) {
   return choices;
 }
 
+// Keep a ready one-tick finishing direction from the completed own muzzle.
+// Use the rival's already committed destination, without adding another move.
+function committedRefreshFinisher(me, rivals, game) {
+  const own = committedMove(me), [dx, dy] = DIRS8[me.turret];
+  const reach = 2 * clearRay(game, own.cx, own.cy, dx, dy, 2);
+  for (const rival of rivals) {
+    if (!rival.moving || rival.hp !== 1 || (rival.effects?.shield || 0) > 2 ||
+        (rival.effects?.spawn_guard || 0) > 2) continue;
+    const move = committedMove(rival, true);
+    if (move.remaining > 2) continue;
+    for (let half = 1; half <= Math.min(2, reach); half++) {
+      if ((own.cx + dx * half / 2 - move.cx) ** 2 +
+          (own.cy + dy * half / 2 - move.cy) ** 2 < 0.25) return true;
+    }
+  }
+  return false;
+}
+
 function chooseRefreshPreaim(me, rivals, game, out) {
   if (me.skill !== 'shield' || me.hp !== 1 || me.shieldHp ||
       me.effects?.boost || (me.effects?.spawn_guard || 0) >= 3 ||
@@ -996,6 +1014,9 @@ function chooseRefreshPreaim(me, rivals, game, out) {
   // leave only its future body suffix for the newly available callback.
   const covered = priority.find(c => c.dir === me.turret);
   if (covered) return body.length ? {...covered, turn: false, defense: 'gun'} : null;
+  // A visible projectile still takes priority. Do not give up a short,
+  // already aligned finisher for a merely possible future enemy launch.
+  if (!observed.length && committedRefreshFinisher(me, rivals, game)) return null;
   // A shorter flight offers less reaction time. Duplicate muzzle/launch
   // possibilities do not increase a direction's priority.
   priority.sort((a, b) => a.flight - b.flight || a.range - b.range || a.dir - b.dir);

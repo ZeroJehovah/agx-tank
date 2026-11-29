@@ -119,3 +119,36 @@ test('protected or differently timed movement keeps its original body command',(
     assert.deepEqual(apply(o,[{type:'go'}]).commands,[{type:'go'}]);
   }
 });
+
+test('keep the short committed finisher at the real767 observation',()=>{
+  const f=fixture.committed_finisher_window,kit=api();
+  assert.deepEqual(plain(kit.act(structuredClone(f.observation))),f.expected);
+  const out=plain(kit.act(structuredClone(f.next_observation)));
+  assert.deepEqual(out,f.next_expected);
+  assert.equal(shotAt(f.next_observation,out).dir,5);
+});
+
+test('a visible arrival takes priority over the committed finishing direction',()=>{
+  const o=structuredClone(fixture.committed_finisher_window.observation);
+  o.shells.push([12.5,10.5,6,1]);
+  assert.deepEqual(apply(o).commands,[{type:'aim',dir:2}]);
+});
+
+test('a two-HP target does not reserve the one-tick finishing direction',()=>{
+  const o=structuredClone(fixture.committed_finisher_window.observation);o.rivals[1].hp=2;
+  assert.deepEqual(apply(o).commands,[{type:'aim',dir:7}]);
+});
+
+test('a shield still covering the callback does not reserve a finisher',()=>{
+  const o=structuredClone(fixture.committed_finisher_window.observation);o.rivals[1].effects.shield=3;
+  assert.deepEqual(apply(o).commands,[{type:'aim',dir:7}]);
+});
+
+test('a blocked completed muzzle cannot reserve a finishing direction',()=>{
+  const o=structuredClone(fixture.committed_finisher_window.observation);
+  Object.assign(o.rivals[1],{x:8.5,y:12.1667,cell:[8,12],hull:0});
+  for(const [x,y] of [[8,10],[9,11]]) {
+    const row=o.map[y].split('');row[x]='b';o.map[y]=row.join('');
+  }
+  assert.deepEqual(apply(o).commands,[{type:'aim',dir:7}]);
+});
