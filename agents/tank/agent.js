@@ -2,7 +2,7 @@
  * 方法类别: 规则与状态机
  * 核心思路: 争夺星核和补给前，比较短距离移动中的炮弹、爆炸和受瞄准风险。
  * 数据与训练: 只使用比赛提供的观察；没有训练参数。
- * 本版改动: 到达撤离出口后短暂避开刚离开的近战格；只用近期合法敌方观察，保留其它抢星、补血与移动中射击。
+ * 本版改动: 两血时保留近处补血，远处修理仅在一血时追逐，优先回中央争星；保留撤离出口的短时原格避让。
 END */
 // Based on the official Controller example for AGX tank rsi-tank-3.1.
 // https://agx.cool/#/docs/tank
@@ -806,7 +806,7 @@ function strategicPlan(me, game, nearest, shots, occupied, blast, rivals = []) {
     return {...path, objective: 'star'};
   }
   if (shots && (!spacing || finisher)) return {dir: null, shoot: true, objective: 'fight'};
-  if (me.hp <= 2 && (path = pickupRoute(me, game, navigationAvoid, 'repair'))) return {...path, objective: 'repair'};
+  if (me.hp === 1 && (path = pickupRoute(me, game, navigationAvoid, 'repair'))) return {...path, objective: 'repair'};
   if (me.ammo <= 2 && (path = pickupRoute(me, game, navigationAvoid, 'ammo'))) return {...path, objective: 'ammo'};
   const center = game.center.map(Math.floor);
   if (!spacing && nearest && nearest.range <= 6) {
