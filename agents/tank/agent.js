@@ -2,7 +2,7 @@
  * 方法类别: 规则与状态机
  * 核心思路: 争夺星核和补给前，比较短距离移动中的炮弹、爆炸和受瞄准风险。
  * 数据与训练: 只使用比赛提供的观察；没有训练参数。
- * 本版改动: 对手沿已开始移动的当前炮线可能在第三拍接触时先重新观察，保留原炮组。
+ * 本版改动: 一血移动结束前准备第三拍来弹的拦截方向，并在车身可用时重新观察，保留原炮组。
 END */
 // Based on the official Controller example for AGX tank rsi-tank-3.1.
 // https://agx.cool/#/docs/tank
@@ -944,6 +944,72 @@ function refreshBeforeAlignedThirdTick(me, rivals, game, out) {
   }
 }
 
+// Prepare a turret while the current move continues; the next observation
+// decides whether an incoming shell actually requires a shot.
+function refreshPreaimDirections(me, rivals, game) {
+  const positions = motion(me, null, 3), [cx, cy] = positions[6], choices = [];
+  function add(ray, launch, observed) {
+    const limit = 2 * (3 - launch + 1);
+    let contact = null;
+    for (let half = 1; half <= limit && half <= 2 * ray.reach; half++) {
+      const tick = launch - 1 + Math.ceil(half / 2), [x, y] = positions[2 * tick];
+      const sx = ray.x + ray.dx * half / 2, sy = ray.y + ray.dy * half / 2;
+      if ((x - sx) ** 2 + (y - sy) ** 2 < 0.25) {
+        contact = {tick, half};
+        break;
+      }
+    }
+    if (!contact || contact.tick !== 3 || contact.half !== limit) return;
+    const sx = ray.x + ray.dx * (limit - 1) / 2;
+    const sy = ray.y + ray.dy * (limit - 1) / 2;
+    if ((cx - ray.dx / 2 - sx) ** 2 + (cy - ray.dy / 2 - sy) ** 2 >= 0.25) return;
+    const dir = DIRS8.findIndex(([dx, dy]) => dx === -ray.dx && dy === -ray.dy);
+    choices.push({dir, flight: 3 - launch + 1, range: Math.hypot(cx - ray.x, cy - ray.y), observed});
+  }
+  for (const shell of game.shells) {
+    if (shell.owner === me.seat) continue;
+    const [dx, dy] = DIRS8[shell.dir];
+    add({x: shell.x, y: shell.y, dx, dy,
+      reach: clearRay(game, shell.x, shell.y, dx, dy, 6)}, 1, true);
+  }
+  for (const ray of reactionRays(game, rivals, false, true))
+    for (let launch = ray.fireAt; launch <= Math.min(2, ray.lastLaunch); launch++) add(ray, launch, false);
+  return choices;
+}
+
+function chooseRefreshPreaim(me, rivals, game, out) {
+  if (me.skill !== 'shield' || me.hp !== 1 || me.shieldHp ||
+      me.effects?.boost || (me.effects?.spawn_guard || 0) >= 3 ||
+      committedMove(me).remaining !== 2) return null;
+  const shieldReady = me.skillCd <= 2;
+  const gunReady = me.fireCd <= 2 && (me.ammo >= 1 || (me.reload > 0 && me.reload <= 2));
+  if (!shieldReady && !gunReady) return null;
+  const body = out.commands;
+  if (body.length && !(body.length === 1 && body[0].type === 'wait') &&
+      !(body.length <= 3 && body[body.length - 1].type === 'go' &&
+        body.slice(0, -1).every(c => c.type === 'turn'))) return null;
+  const choices = refreshPreaimDirections(me, rivals, game);
+  const observed = choices.filter(c => c.observed), priority = observed.length ? observed : choices;
+  if (!priority.length) return null;
+  if (shieldReady) return body.length ? {...priority[0], dir: me.turret, turn: false, defense: 'shield'} : null;
+  // Preserve a gun that already covers the highest-priority arrival, and
+  // leave only its future body suffix for the newly available callback.
+  const covered = priority.find(c => c.dir === me.turret);
+  if (covered) return body.length ? {...covered, turn: false, defense: 'gun'} : null;
+  // A shorter flight offers less reaction time. Duplicate muzzle/launch
+  // possibilities do not increase a direction's priority.
+  priority.sort((a, b) => a.flight - b.flight || a.range - b.range || a.dir - b.dir);
+  return {...priority[0], turn: true, defense: 'gun'};
+}
+
+function prepareRefreshInterception(me, rivals, game, out) {
+  const choice = chooseRefreshPreaim(me, rivals, game, out);
+  if (choice) {
+    out.commands.splice(0);
+    if (choice.turn) out.commands.push({type: 'aim', dir: choice.dir});
+  }
+}
+
 // ==== Official tank driving kit (copy at the start or end of a strategy) ====
 // The platform calls the standard act(o) entry and receives {commands, speech, loadout?}.
 // This adapter exposes onIdle(me, rivals, game) and calls it when the queue is empty.
@@ -1029,6 +1095,7 @@ function act(o) {
   queueNextTickShield(context[0], context[1], context[2], out);
   evadeOwnShell(context[0], context[1], context[2], out);
   refreshBeforeAlignedThirdTick(context[0], context[1], context[2], out);
+  prepareRefreshInterception(context[0], context[1], context[2], out);
   recordPossibleOwnShots(context[0], context[2], out);
   return out;
 }
