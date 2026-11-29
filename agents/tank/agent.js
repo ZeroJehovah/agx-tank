@@ -2,7 +2,7 @@
  * 方法类别: 规则与状态机
  * 核心思路: 争夺星核和补给前，比较短距离移动中的炮弹、爆炸和受瞄准风险。
  * 数据与训练: 只使用比赛提供的观察；没有训练参数。
- * 本版改动: 保留两血提前观察；对手刚离开视野时，继续已开始的短撤离目标，避免未到出口就掉头。
+ * 本版改动: 保留短撤离目标续行；取消远修理且中央路线暂不可达时，保留当前已瞄准的射击。
 END */
 // Based on the official Controller example for AGX tank rsi-tank-3.1.
 // https://agx.cool/#/docs/tank
@@ -888,6 +888,8 @@ function strategicPlan(me, game, nearest, shots, occupied, blast, rivals = []) {
       dist([x, y], center) <= 2.5, returnAvoid, 3);
     if (cover) return cover;
   }
+  if (me.hp === 2 && distantRepair && !central)
+    return {dir: null, holdingForStars: true, blockedCentral: true};
   if (me.hp === 2 && distantRepair && central?.steps === 0)
     return {...central, holdingForStars: true};
   return central || {dir: null};
@@ -973,10 +975,12 @@ function onIdle(me, rivals, game, avoidCommitted = false) {
     }
     me.face(dir); me.go(); return;
   }
+  const look = nearest ? game.dirTo(me.x, me.y, nearest.r.x, nearest.r.y) : me.turret;
   // A canceled repair trip used to allow this already-aligned shot while
-  // moving. Keep the opportunity when holding the center instead.
+  // moving. Keep the opportunity while waiting for a usable central route.
   if (!intercept && !shielding && intent.holdingForStars && attacks.aimed) {
     me.fire();
+    if (intent.blockedCentral && (look === null || look === me.turret)) me.wait();
     return;
   }
   if (intercept || intent.shoot || (!intent.escaping && !intent.retreating && (intent.dir !== null || shielding))) {
@@ -987,7 +991,6 @@ function onIdle(me, rivals, game, avoidCommitted = false) {
       return;
     }
   }
-  const look = nearest ? game.dirTo(me.x, me.y, nearest.r.x, nearest.r.y) : me.turret;
   if (look !== null && me.turret !== look) me.aim(look);
   else me.wait();
 }
@@ -1350,11 +1353,14 @@ function stageForStars(me, rivals, game, out) {
 // or unshielded targets; only reject shots aimed solely at still shielded rivals.
 function skipFastOwnReturn(me, rivals, game, out) {
   if (me.skill !== 'shield' || me.fireCd !== 0 || me.ammo < 1 ||
-      me.shieldHp || me.effects?.spawn_guard || me.effects?.boost || game.shells.length ||
-      out.commands.length < 1 || out.commands.length > 2 ||
-      out.commands[out.commands.length - 1].type !== 'fire' ||
-      (out.commands.length === 2 && out.commands[0].type !== 'aim')) return;
-  const delay = out.commands.length - 1;
+      me.shieldHp || me.effects?.spawn_guard || me.effects?.boost || game.shells.length) return;
+  // A blocked central route keeps its original body wait after the shot.
+  // Apply the same return filter to its gun prefix without removing that wait.
+  const waiting = game.retreatGoalIntent?.blockedCentral && out.commands[out.commands.length - 1]?.type === 'wait';
+  const gunEnd = out.commands.length - Number(Boolean(waiting));
+  if (gunEnd < 1 || gunEnd > 2 || out.commands[gunEnd - 1].type !== 'fire' ||
+      (gunEnd === 2 && out.commands[0].type !== 'aim')) return;
+  const delay = gunEnd - 1;
   const dir = delay ? out.commands[0].dir : me.turret;
   const origin = muzzleAt(me, committedMove(me), delay);
   const shell = {x: origin[0], y: origin[1], dir, bounces: 0};
@@ -1376,7 +1382,7 @@ function skipFastOwnReturn(me, rivals, game, out) {
     const point = points[tick * 2];
     if ((me.hp === 1 || (shieldedStillTarget && !otherTarget)) &&
         (point[0] - shell.x) ** 2 + (point[1] - shell.y) ** 2 < 0.25) {
-      out.commands.pop();
+      out.commands.splice(gunEnd - 1, 1);
       return;
     }
   }

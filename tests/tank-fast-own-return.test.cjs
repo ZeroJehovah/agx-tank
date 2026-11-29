@@ -141,3 +141,35 @@ test('another loadout keeps its existing protection policy', () => {
   const o = input(); o.me.skill = 'repair';
   assert.deepEqual(apply(o), fixture.parent_action);
 });
+
+function applyBlockedWait(o,commands) {
+  const kit=api(),out={commands:structuredClone(commands),speech:[]};
+  kit.TankKit.step(o,(me,rivals,game)=>{
+    game.retreatGoalIntent={blockedCentral:true};
+    kit.skipFastOwnReturn(me,rivals,game,out);
+  });
+  validate(out,o.first);return plain(out);
+}
+
+test('the blocked-center shot return guard preserves its queued body wait',()=>{
+  const o=input();o.me.hp=2;
+  const commands=[...fixture.parent_action.commands,{type:'wait'}];
+  assert.deepEqual(applyBlockedWait(o,commands).commands,[...fixture.expected.commands,{type:'wait'}]);
+  const aligned=input();Object.assign(aligned.me,{x:9.5,y:9.5,moving:false,turret:1,hp:2});
+  assert.deepEqual(applyBlockedWait(aligned,[{type:'fire'},{type:'wait'}]).commands,[{type:'wait'}]);
+});
+
+test('a blocked-center wait keeps current shield and visible-shell priorities',()=>{
+  const commands=[...fixture.parent_action.commands,{type:'wait'}];
+  const protectedInput=input();protectedInput.me.shieldHp=1;protectedInput.me.effects.shield=1;
+  assert.deepEqual(applyBlockedWait(protectedInput,commands).commands,commands);
+  const incoming=input();incoming.shells=[[10.5,8.5,4,2]];
+  assert.deepEqual(applyBlockedWait(incoming,commands).commands,commands);
+});
+
+test('the blocked-center marker does not widen the guard to turn or go packets',()=>{
+  for(const body of [{type:'go'},{type:'turn',side:'left'}]) {
+    const commands=[...fixture.parent_action.commands,body];
+    assert.deepEqual(applyBlockedWait(input(),commands).commands,commands);
+  }
+});

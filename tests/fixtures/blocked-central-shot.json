@@ -1,0 +1,174 @@
+{
+  "job": "f29c8a1a-e80d-4e07-aa86-ccbae549702f",
+  "seat": 1,
+  "tick": 527,
+  "parent_commit": "a82b57176248c2278bbbb5bbbb192ae445526953",
+  "observation": {
+    "tick": 527,
+    "first": false,
+    "size": 21,
+    "center": [
+      10.5,
+      10.5
+    ],
+    "me": {
+      "seat": 1,
+      "x": 13.5,
+      "y": 9.5,
+      "cell": [
+        13,
+        9
+      ],
+      "moving": false,
+      "hull": 2,
+      "turret": 7,
+      "hp": 2,
+      "ammo": 2,
+      "fireCd": 0,
+      "reload": 4,
+      "skill": "shield",
+      "skillCd": 52,
+      "effects": {},
+      "shieldHp": 0,
+      "pierce": false,
+      "bombCd": 0,
+      "bombActive": false,
+      "lives": 2,
+      "score": 11,
+      "kills": 1,
+      "deaths": 1,
+      "stars": 2
+    },
+    "rivals": [
+      {
+        "seat": 0,
+        "x": 10.5,
+        "y": 10.5,
+        "cell": [
+          10,
+          10
+        ],
+        "moving": false,
+        "hull": 1,
+        "turret": 2,
+        "hp": 2,
+        "effects": {}
+      },
+      {
+        "seat": 2,
+        "x": 10.8333,
+        "y": 7.5,
+        "cell": [
+          10,
+          7
+        ],
+        "moving": true,
+        "hull": 1,
+        "turret": 4,
+        "hp": 3,
+        "effects": {}
+      },
+      {
+        "seat": 3,
+        "x": 12.5,
+        "y": 13.5,
+        "cell": [
+          12,
+          13
+        ],
+        "moving": false,
+        "hull": 2,
+        "turret": 0,
+        "hp": 2,
+        "effects": {}
+      }
+    ],
+    "board": [
+      [
+        0,
+        12,
+        2,
+        1
+      ],
+      [
+        1,
+        11,
+        2,
+        1
+      ],
+      [
+        2,
+        10,
+        1,
+        1
+      ],
+      [
+        3,
+        15,
+        3,
+        1
+      ]
+    ],
+    "shells": [
+      [
+        7.5,
+        8.5,
+        6,
+        1
+      ]
+    ],
+    "pickups": [
+      [
+        "repair",
+        1.5,
+        5.5
+      ],
+      [
+        "repair",
+        15.5,
+        1.5
+      ],
+      [
+        "repair",
+        19.5,
+        15.5
+      ],
+      [
+        "repair",
+        5.5,
+        19.5
+      ]
+    ],
+    "bombs": [],
+    "map": [
+      "sssssssssssssssssssss",
+      "s...g..bbswgg...s...s",
+      "s...s....bbb..s.....s",
+      "s...w.b.g.....mb....s",
+      "ss..b.w.gbs.w..mbwsgs",
+      "s...m.b....b..g.....s",
+      "s.s..gg...bb..gbwb..s",
+      "s........g.gg......bs",
+      "sg..w..g..g.....gg.bs",
+      "sgb..bbg.....g.bb.bss",
+      "swb.s...g...g.b.s.bws",
+      "ssb.bb.g.....gbb..bgs",
+      "sb.gg.....gm.g..w..gs",
+      "sb......gg.g.b......s",
+      "s..bwbg..bb...gg..s.s",
+      "s.....g..b.b..b.....s",
+      "sgswbm..w.sbg.w.b..ss",
+      "s....bm.....g.b.w...s",
+      "s.....s..bbb....s...s",
+      "s...s...ggwsbb..g...s",
+      "sssssssssssssssssssss"
+    ],
+    "events": []
+  },
+  "retreatMemory": {
+    "until": 579,
+    "hp": 2,
+    "lives": 2
+  },
+  "context": "Representative legal observation with the retreat-memory value recovered by replaying its preceding legal inputs. Original shot527 hit528 for one point, without a kill."
+}
