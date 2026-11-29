@@ -2,7 +2,7 @@
  * 方法类别: 规则与状态机
  * 核心思路: 争夺星核和补给前，比较短距离移动中的炮弹、爆炸和受瞄准风险。
  * 数据与训练: 只使用比赛提供的观察；没有训练参数。
- * 本版改动: 撤离后短暂保留近期合法敌方位置，避免刚失去视野就返回近战范围；继续优先抢星、补血与移动中射击。
+ * 本版改动: 到达撤离出口后短暂避开刚离开的近战格；只用近期合法敌方观察，保留其它抢星、补血与移动中射击。
 END */
 // Based on the official Controller example for AGX tank rsi-tank-3.1.
 // https://agx.cool/#/docs/tank
@@ -687,18 +687,43 @@ function vulnerableRange(me) {
 }
 
 let retreatMemory = null;
-function recentRetreatRivals(me, rivals, game) {
-  if (!retreatMemory || !vulnerableRange(me)) return rivals;
-  const visible = new Set(rivals.map(r => r.seat)), nearby = [...rivals];
-  // Losing sight does not mean the fight has ended. Reuse only the existing
-  // eight-tick legal history after a retreat; it never supplies shot targets.
-  for (const [seat, old] of recentRivalGuardMemory) {
-    const age = game.tick - old.tick;
-    if (age < 1 || age > 8 || visible.has(seat) ||
-        !game.scoreboard.some(r => r.seat === seat && r.alive && r.lives > 0)) continue;
-    nearby.push(old.rival);
+let retreatSteps = [];
+function recentRetreatCells(me, rivals, game) {
+  retreatSteps = retreatSteps.filter(s => game.tick >= s.tick && game.tick - s.tick <= 12 &&
+    s.lives === me.lives && me.hp <= s.hp);
+  const blocked = new Set(), reach = vulnerableRange(me);
+  if (!reach || me.moving) return blocked;
+  const visible = new Set(rivals.map(r => r.seat));
+  for (const step of retreatSteps) {
+    if (game.tick <= step.tick || me.cell[0] !== step.exit[0] || me.cell[1] !== step.exit[1]) continue;
+    for (const seat of step.enemies) {
+      const old = recentRivalGuardMemory.get(seat);
+      if (!old || visible.has(seat) || game.tick - old.tick < 1 || game.tick - old.tick > 8 ||
+          !game.scoreboard.some(r => r.seat === seat && r.alive && r.lives > 0)) continue;
+      const r = committedMove(old.rival, true);
+      const before = Math.hypot(me.x - r.cx, me.y - r.cy);
+      const back = Math.hypot(step.origin[0] + .5 - r.cx, step.origin[1] + .5 - r.cy);
+      if (back < reach && back < before) blocked.add(key(...step.origin));
+    }
   }
-  return nearby;
+  return blocked;
+}
+
+function recordRetreatStep(me, rivals, game, out) {
+  if (!game.retreatRequested) return;
+  let heading = me.hull;
+  for (const command of out.commands) {
+    if (command.type === 'turn') heading = (heading + (command.side === 'right' ? 1 : 3)) % 4;
+    if (command.type !== 'go') continue;
+    const reach = vulnerableRange(me);
+    const enemies = rivals.filter(r => {
+      const move = committedMove(r, true);
+      return Math.hypot(me.x - move.cx, me.y - move.cy) < reach;
+    }).map(r => r.seat);
+    if (enemies.length) retreatSteps.push({tick:game.tick,lives:me.lives,hp:me.hp,
+      origin:[...me.cell],exit:me.cell.map((v,i) => v + DIRS4[heading][i]),enemies});
+    break;
+  }
 }
 
 function retreatPlan(me, game, rivals, avoid) {
@@ -753,14 +778,17 @@ function strategicPlan(me, game, nearest, shots, occupied, blast, rivals = []) {
   const finisher = shots?.finisher && shots.elapsed <= 2;
   if (finisher && (me.hp > 1 || me.shieldHp || me.effects?.spawn_guard || me.skillCd === 0))
     return {dir: null, shoot: true, objective: 'finisher'};
-  const spacingRivals = recentRetreatRivals(me, rivals, game);
-  const retreat = retreatPlan(me, game, spacingRivals, avoid);
+  // A proposed exit only becomes a return restriction after a later legal
+  // observation confirms arrival. Keep its old cell out of ordinary routes
+  // briefly when the same nearby rival has just disappeared from view.
+  const returnAvoid = new Set([...avoid, ...recentRetreatCells(me, rivals, game)]);
+  const retreat = retreatPlan(me, game, rivals, returnAvoid);
   if (retreat) return retreat;
   // Do not re-enter the same close fight on the next pickup decision. Keep
   // this space until HP/protection recovers; nearby repair above remains an
   // option, and tactical risk can still veto its first step.
-  const spacing = retreatMemory ? vulnerableRange(me) : 0, navigationAvoid = new Set(avoid);
-  if (spacing) for (const rival of spacingRivals) {
+  const spacing = retreatMemory ? vulnerableRange(me) : 0, navigationAvoid = new Set(returnAvoid);
+  if (spacing) for (const rival of rivals) {
     const r = committedMove(rival, true), radius = Math.ceil(spacing);
     for (let y = Math.max(0, Math.floor(r.cy) - radius); y <= Math.min(game.size - 1, Math.floor(r.cy) + radius); y++)
       for (let x = Math.max(0, Math.floor(r.cx) - radius); x <= Math.min(game.size - 1, Math.floor(r.cx) + radius); x++)
@@ -784,7 +812,7 @@ function strategicPlan(me, game, nearest, shots, occupied, blast, rivals = []) {
   if (!spacing && nearest && nearest.range <= 6) {
     // A clear firing tile remains useful while the gun reloads.
     if (shotDir(game, me.cell, nearest.r.cell) >= 0) return {dir: null};
-    path = route(game, me.cell, (x, y) => dist([x, y], center) <= 4 && shotDir(game, [x, y], nearest.r.cell) >= 0, avoid);
+    path = route(game, me.cell, (x, y) => dist([x, y], center) <= 4 && shotDir(game, [x, y], nearest.r.cell) >= 0, returnAvoid);
     if (path) return path;
   }
   const central = route(game, me.cell, (x, y) => dist([x, y], center) <= 2.5 &&
@@ -793,7 +821,7 @@ function strategicPlan(me, game, nearest, shots, occupied, blast, rivals = []) {
   if (me.hp === 1 && !nearest && !me.moving && !game.shells.length && !blast.size && central?.steps === 0 &&
       game.tile(...me.cell) !== 'g') {
     const cover = route(game, me.cell, (x, y) => game.tile(x, y) === 'g' &&
-      dist([x, y], center) <= 2.5, avoid, 3);
+      dist([x, y], center) <= 2.5, returnAvoid, 3);
     if (cover) return cover;
   }
   return central || {dir: null};
@@ -818,6 +846,7 @@ function onIdle(me, rivals, game, avoidCommitted = false) {
   if (avoidCommitted) for (const destination of committedDestinations) occupied.add(destination);
   const attacks = attackOptions(me, game, rivals), blasts = blastZones(game);
   const intent = strategicPlan(me, game, nearest, attacks.best, occupied, blasts.union, rivals);
+  game.retreatRequested = intent.retreating === true;
   let dir = intent.dir;
   let shielding = false;
   let intercept = null;
@@ -1319,7 +1348,7 @@ const TankKit = (() => {
   return {step, dirTo, tile};
 })();
 function act(o) {
-  if (o.first) retreatMemory = null;
+  if (o.first) { retreatMemory = null; retreatSteps = []; }
   let context;
   const out = TankKit.step(o, (...args) => {
     context = args;
@@ -1334,6 +1363,7 @@ function act(o) {
   guardRecentRivalWait(context[0], context[1], context[2], out);
   stageForStars(context[0], context[1], context[2], out);
   recordPossibleOwnShots(context[0], context[2], out);
+  recordRetreatStep(context[0], context[1], context[2], out);
   return out;
 }
 // ==== End of official tank driving kit ====
