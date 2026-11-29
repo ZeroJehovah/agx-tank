@@ -2,7 +2,7 @@
  * 方法类别: 规则与状态机
  * 核心思路: 争夺星核和补给前，比较短距离移动中的炮弹、爆炸和受瞄准风险。
  * 数据与训练: 只使用比赛提供的观察；没有训练参数。
- * 本版改动: 保留短撤离目标续行；取消远修理且中央路线暂不可达时，保留当前已瞄准的射击。
+ * 本版改动: 保留中央受阻的已瞄准射击；短中央改道需要转车身时，同步准备下一拍射击。
 END */
 // Based on the official Controller example for AGX tank rsi-tank-3.1.
 // https://agx.cool/#/docs/tank
@@ -842,7 +842,8 @@ function strategicPlan(me, game, nearest, shots, occupied, blast, rivals = []) {
   // A proposed exit only becomes a return restriction after a later legal
   // observation confirms arrival. Keep its old cell out of ordinary routes
   // briefly when the same nearby rival has just disappeared from view.
-  const returnAvoid = new Set([...avoid, ...recentRetreatCells(me, rivals, game)]);
+  const returnCells = recentRetreatCells(me, rivals, game);
+  const returnAvoid = new Set([...avoid, ...returnCells]);
   const retreat = retreatPlan(me, game, rivals, returnAvoid);
   if (retreat) return retreat;
   const continuation = continueRetreatGoal(me, rivals, game, returnAvoid);
@@ -851,11 +852,15 @@ function strategicPlan(me, game, nearest, shots, occupied, blast, rivals = []) {
   // this space until HP/protection recovers; nearby repair above remains an
   // option, and tactical risk can still veto its first step.
   const spacing = retreatMemory ? vulnerableRange(me) : 0, navigationAvoid = new Set(returnAvoid);
+  const priorNavigationAvoid = returnCells.size ? new Set(avoid) : null;
   if (spacing) for (const rival of rivals) {
     const r = committedMove(rival, true), radius = Math.ceil(spacing);
     for (let y = Math.max(0, Math.floor(r.cy) - radius); y <= Math.min(game.size - 1, Math.floor(r.cy) + radius); y++)
       for (let x = Math.max(0, Math.floor(r.cx) - radius); x <= Math.min(game.size - 1, Math.floor(r.cx) + radius); x++)
-        if (Math.hypot(x + 0.5 - r.cx, y + 0.5 - r.cy) < spacing) navigationAvoid.add(key(x, y));
+        if (Math.hypot(x + 0.5 - r.cx, y + 0.5 - r.cy) < spacing) {
+          navigationAvoid.add(key(x, y));
+          if (priorNavigationAvoid) priorNavigationAvoid.add(key(x, y));
+        }
   }
   if (me.ammo === 0 && (path = pickupRoute(me, game, navigationAvoid, 'ammo', 4))) return {...path, objective: 'ammo'};
   if ((path = pickupRoute(me, game, navigationAvoid, 'star'))) {
@@ -892,6 +897,12 @@ function strategicPlan(me, game, nearest, shots, occupied, blast, rivals = []) {
     return {dir: null, holdingForStars: true, blockedCentral: true};
   if (me.hp === 2 && distantRepair && central?.steps === 0)
     return {...central, holdingForStars: true};
+  if (me.hp === 1 && central && central.dir !== null && central.steps <= 4 && priorNavigationAvoid) {
+    const prior = route(game, me.cell, (x, y) => dist([x, y], center) <= 2.5 &&
+      !priorNavigationAvoid.has(key(x, y)), priorNavigationAvoid);
+    if (prior && prior.dir !== null && prior.dir !== central.dir)
+      return {...central, returnRouteTurn: true};
+  }
   return central || {dir: null};
 }
 
@@ -1446,6 +1457,30 @@ function refreshTwoHpBody(me, rivals, game, out) {
   }
 }
 
+// Turn the ready gun while a remembered return cell changes a short central
+// route. The unchanged one-tick body turn leaves the old muzzle available for
+// next-tick fire; guard the complete proposed first step against the new shell.
+function prepareReturnRouteTurn(me, rivals, game, out) {
+  const intent = game.retreatGoalIntent;
+  if (!intent?.returnRouteTurn || me.skill !== 'shield' || me.hp !== 1 || me.moving || me.effects?.boost ||
+      me.shieldHp || me.effects?.spawn_guard || me.skillCd === 0 ||
+      me.ammo < 1 || me.fireCd !== 0 || out.commands.length !== 2 ||
+      out.commands[0].type !== 'turn' || out.commands[1].type !== 'go') return;
+  const dir = (me.hull + (out.commands[0].side === 'right' ? 1 : 3)) % 4;
+  if (dir !== intent.dir) return;
+  const shot = attackOptions(me, game, rivals).best;
+  if (!shot || shot.dir === me.turret) return;
+  const points = motion(me, dir, 5);
+  const origin = muzzleAt(me, committedMove(me), 1);
+  const shell = {x: origin[0], y: origin[1], dir: shot.dir, bounces: 0};
+  for (let half = 1; half <= 8; half++) {
+    if (!advanceOwnRicochet(game, shell, 2)) break;
+    const p = points[2 * (1 + Math.ceil(half / 2))];
+    if ((p[0] - shell.x) ** 2 + (p[1] - shell.y) ** 2 < 0.25) return;
+  }
+  out.commands.unshift({type: 'aim', dir: shot.dir}, {type: 'fire'});
+}
+
 // ==== Official tank driving kit (copy at the start or end of a strategy) ====
 // The platform calls the standard act(o) entry and receives {commands, speech, loadout?}.
 // This adapter exposes onIdle(me, rivals, game) and calls it when the queue is empty.
@@ -1538,6 +1573,7 @@ function act(o) {
   stageForStars(context[0], context[1], context[2], out);
   skipFastOwnReturn(context[0], context[1], context[2], out);
   refreshTwoHpBody(context[0], context[1], context[2], out);
+  prepareReturnRouteTurn(context[0], context[1], context[2], out);
   recordRetreatGoal(context[0], context[1], context[2], out);
   recordPossibleOwnShots(context[0], context[2], out);
   recordRetreatStep(context[0], context[1], context[2], out);
