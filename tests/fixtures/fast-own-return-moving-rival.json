@@ -1,0 +1,161 @@
+{
+  "job": "28226be1-7634-44e9-8663-105a1abf307e",
+  "seat": 2,
+  "tick": 107,
+  "observation": {
+    "tick": 107,
+    "first": false,
+    "size": 21,
+    "center": [
+      10.5,
+      10.5
+    ],
+    "me": {
+      "seat": 2,
+      "x": 10.5,
+      "y": 8.8333,
+      "cell": [
+        10,
+        9
+      ],
+      "moving": true,
+      "hull": 2,
+      "turret": 4,
+      "hp": 3,
+      "ammo": 4,
+      "fireCd": 0,
+      "reload": 0,
+      "skill": "shield",
+      "skillCd": 54,
+      "effects": {},
+      "shieldHp": 0,
+      "pierce": false,
+      "bombCd": 0,
+      "bombActive": false,
+      "lives": 3,
+      "score": 8,
+      "kills": 0,
+      "deaths": 0,
+      "stars": 1
+    },
+    "rivals": [
+      {
+        "seat": 0,
+        "x": 9.1667,
+        "y": 10.5,
+        "cell": [
+          9,
+          10
+        ],
+        "moving": true,
+        "hull": 1,
+        "turret": 2,
+        "hp": 3,
+        "effects": {}
+      }
+    ],
+    "board": [
+      [
+        0,
+        9,
+        3,
+        1
+      ],
+      [
+        1,
+        4,
+        2,
+        1
+      ],
+      [
+        2,
+        8,
+        3,
+        1
+      ],
+      [
+        3,
+        6,
+        3,
+        1
+      ]
+    ],
+    "shells": [],
+    "pickups": [
+      [
+        "ammo",
+        2.5,
+        5.5
+      ],
+      [
+        "ammo",
+        15.5,
+        2.5
+      ],
+      [
+        "ammo",
+        18.5,
+        15.5
+      ],
+      [
+        "ammo",
+        5.5,
+        18.5
+      ],
+      [
+        "star",
+        13.5,
+        10.5
+      ]
+    ],
+    "bombs": [],
+    "events": [],
+    "map": [
+      "sssssssssssssssssssss",
+      "s...gmm.wg..m.......s",
+      "s...ws...w..w.m.g...s",
+      "s...w.m.....b.......s",
+      "s.g.m.bs...sbbgmmwwgs",
+      "s...mbb.w...gm.b..sms",
+      "s.m.g......bs..bbm.ms",
+      "s...bm.m...b.m..s...s",
+      "smwbbgs.bsgwb..w...ws",
+      "s...s.bbw...s.....wgs",
+      "s.......g...g.......s",
+      "sgw.....s...wbb.s...s",
+      "sw...w..bwgsb.sgbbwms",
+      "s...s..m.b...m.mb...s",
+      "sm.mbb..sb......g.m.s",
+      "sms..b.mg...w.bbm...s",
+      "sgwwmmgbbs...sb.m.g.s",
+      "s.......b.....m.w...s",
+      "s...g.m.w..w...sw...s",
+      "s.......m..gw.mmg...s",
+      "sssssssssssssssssssss"
+    ]
+  },
+  "parent_action": {
+    "commands": [
+      {
+        "type": "aim",
+        "dir": 5
+      },
+      {
+        "type": "fire"
+      }
+    ],
+    "speech": []
+  },
+  "expected": {
+    "commands": [
+      {
+        "type": "aim",
+        "dir": 5
+      },
+      {
+        "type": "fire"
+      }
+    ],
+    "speech": []
+  }
+}

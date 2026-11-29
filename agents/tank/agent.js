@@ -2,7 +2,7 @@
  * 方法类别: 规则与状态机
  * 核心思路: 争夺星核和补给前，比较短距离移动中的炮弹、爆炸和受瞄准风险。
  * 数据与训练: 只使用比赛提供的观察；没有训练参数。
- * 本版改动: 两血时保留近处补血，远处修理仅在一血时追逐，优先回中央争星；保留撤离出口的短时原格避让。
+ * 本版改动: 保留中央得分与撤离原格避让；可选射击短时返弹时，一血或只瞄向静止有盾对手则取消开火。
 END */
 // Based on the official Controller example for AGX tank rsi-tank-3.1.
 // https://agx.cool/#/docs/tank
@@ -1281,6 +1281,43 @@ function stageForStars(me, rivals, game, out) {
   out.commands.splice(0, 1, ...commands);
 }
 
+// A ready shield is not protection until a skill command has actually run.
+// Avoid optional fast returns at one HP. At higher HP, keep attacking moving
+// or unshielded targets; only reject shots aimed solely at still shielded rivals.
+function skipFastOwnReturn(me, rivals, game, out) {
+  if (me.skill !== 'shield' || me.fireCd !== 0 || me.ammo < 1 ||
+      me.shieldHp || me.effects?.spawn_guard || me.effects?.boost || game.shells.length ||
+      out.commands.length < 1 || out.commands.length > 2 ||
+      out.commands[out.commands.length - 1].type !== 'fire' ||
+      (out.commands.length === 2 && out.commands[0].type !== 'aim')) return;
+  const delay = out.commands.length - 1;
+  const dir = delay ? out.commands[0].dir : me.turret;
+  const origin = muzzleAt(me, committedMove(me), delay);
+  const shell = {x: origin[0], y: origin[1], dir, bounces: 0};
+  const points = motion(me, null, delay + 4);
+  const targets = rivals.map(r => ({rival: r, move: committedMove(r, true)}));
+  let shieldedStillTarget = false, otherTarget = false;
+  for (let half = 1; half <= 8; half++) {
+    if (!advanceOwnRicochet(game, shell)) break;
+    const tick = delay + Math.ceil(half / 2);
+    if (!shell.bounces) {
+      for (const {rival, move} of targets) {
+        const p = targetAt(rival, move, tick);
+        if ((p[0] - shell.x) ** 2 + (p[1] - shell.y) ** 2 > SHOT_CONTACT_RADIUS2) continue;
+        if (!rival.moving && (rival.effects?.shield || 0) >= tick) shieldedStillTarget = true;
+        else otherTarget = true;
+      }
+      continue;
+    }
+    const point = points[tick * 2];
+    if ((me.hp === 1 || (shieldedStillTarget && !otherTarget)) &&
+        (point[0] - shell.x) ** 2 + (point[1] - shell.y) ** 2 < 0.25) {
+      out.commands.pop();
+      return;
+    }
+  }
+}
+
 // ==== Official tank driving kit (copy at the start or end of a strategy) ====
 // The platform calls the standard act(o) entry and receives {commands, speech, loadout?}.
 // This adapter exposes onIdle(me, rivals, game) and calls it when the queue is empty.
@@ -1371,6 +1408,7 @@ function act(o) {
   prepareRefreshInterception(context[0], context[1], context[2], out);
   guardRecentRivalWait(context[0], context[1], context[2], out);
   stageForStars(context[0], context[1], context[2], out);
+  skipFastOwnReturn(context[0], context[1], context[2], out);
   recordPossibleOwnShots(context[0], context[2], out);
   recordRetreatStep(context[0], context[1], context[2], out);
   return out;
