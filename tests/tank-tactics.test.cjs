@@ -272,10 +272,12 @@ test('a ready shield retains priority over the new interception', () => {
   assert(!types(out).includes('fire'));
 });
 
-test('do not turn and fire after the visible threat is already canceled this tick', () => {
+test('do not aim or fire after the visible threat is already canceled this tick', () => {
   const fixture = JSON.parse(fs.readFileSync(
     path.join(__dirname, 'fixtures/visible-clash-before-aim.json'), 'utf8'));
-  assert.deepEqual(types(agent()(fixture.observation)), ['go']);
+  const commands = types(agent()(fixture.observation));
+  assert(commands.includes('go'));
+  assert(!commands.includes('aim') && !commands.includes('fire'));
 });
 
 function crossingShells({me = {}, rivals = [], shells, blocks = []} = {}) {

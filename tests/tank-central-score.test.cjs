@@ -61,3 +61,25 @@ test('the two-HP close-combat retreat still takes priority over normal central n
   const o=input({rivals:[enemy],pickups:[['repair',18.5,10.5]]}),next=destination(o,act(o));
   assert(Math.hypot(next[0]+.5-enemy.x,next[1]+.5-enemy.y)>2);
 });
+
+function afterWithdrawal() {
+  const invoke=script.runInNewContext({});
+  const enemy={seat:1,x:10.5,y:12.5,cell:[10,12],moving:false,hull:0,turret:0,hp:3,effects:{}};
+  assert(invoke(input({rivals:[enemy]})).commands.some(c=>c.type==='go'));
+  return invoke;
+}
+function aimedAfterWithdrawal(pickups) {
+  const o=input({me:{hull:1,turret:0,skillCd:45},pickups,
+    rivals:[{seat:1,x:10.5,y:5.5,cell:[10,5],moving:false,hull:0,turret:0,hp:2,effects:{}}]});
+  o.tick=405;o.first=false;return o;
+}
+test('holding the center after canceling a distant repair retains the already-aligned shot',()=>{
+  const invoke=afterWithdrawal(),o=aimedAfterWithdrawal([['repair',18.5,10.5]]);
+  const out=JSON.parse(JSON.stringify(invoke(o)));validate(out,false);
+  assert.deepEqual(out.commands,[{type:'fire'}]);
+});
+test('the aligned-shot exception does not create stationary combat when no distant repair was canceled',()=>{
+  const invoke=afterWithdrawal(),o=aimedAfterWithdrawal([]);
+  const out=JSON.parse(JSON.stringify(invoke(o)));validate(out,false);
+  assert.deepEqual(out.commands,[{type:'wait'}]);
+});

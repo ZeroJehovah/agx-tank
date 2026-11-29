@@ -806,7 +806,8 @@ function strategicPlan(me, game, nearest, shots, occupied, blast, rivals = []) {
     return {...path, objective: 'star'};
   }
   if (shots && (!spacing || finisher)) return {dir: null, shoot: true, objective: 'fight'};
-  if (me.hp === 1 && (path = pickupRoute(me, game, navigationAvoid, 'repair'))) return {...path, objective: 'repair'};
+  const distantRepair = me.hp <= 2 ? pickupRoute(me, game, navigationAvoid, 'repair') : null;
+  if (me.hp === 1 && distantRepair) return {...distantRepair, objective: 'repair'};
   if (me.ammo <= 2 && (path = pickupRoute(me, game, navigationAvoid, 'ammo'))) return {...path, objective: 'ammo'};
   const center = game.center.map(Math.floor);
   if (!spacing && nearest && nearest.range <= 6) {
@@ -824,6 +825,8 @@ function strategicPlan(me, game, nearest, shots, occupied, blast, rivals = []) {
       dist([x, y], center) <= 2.5, returnAvoid, 3);
     if (cover) return cover;
   }
+  if (me.hp === 2 && distantRepair && central?.steps === 0)
+    return {...central, holdingForStars: true};
   return central || {dir: null};
 }
 
@@ -905,6 +908,12 @@ function onIdle(me, rivals, game, avoidCommitted = false) {
           attackOptions(me, game, rivals, 1).aimed) me.fire();
     }
     me.face(dir); me.go(); return;
+  }
+  // A canceled repair trip used to allow this already-aligned shot while
+  // moving. Keep the opportunity when holding the center instead.
+  if (!intercept && !shielding && intent.holdingForStars && attacks.aimed) {
+    me.fire();
+    return;
   }
   if (intercept || intent.shoot || (!intent.escaping && !intent.retreating && (intent.dir !== null || shielding))) {
     const shot = intercept || (shielding ? attackOptions(me, game, rivals, 1).best : attacks.best);

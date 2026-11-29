@@ -8,11 +8,36 @@ const source = fs.readFileSync(path.join(__dirname, '../agents/tank/agent.js'), 
 const fixtures = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/own-ricochet-path.json')));
 const agent = () => new vm.Script(source + '\nact').runInNewContext({});
 const plain = x => JSON.parse(JSON.stringify(x));
+function routeObservation(f) {
+  const o = structuredClone(f.observation);
+  // Preserve the eastbound intention in this route-specific test with a
+  // nearby legal repair. The recorded distant-repair input is tested below.
+  if (f.job.startsWith('c651fdcf')) o.pickups.push(['repair', 15.5, 11.5]);
+  return o;
+}
 for (const f of fixtures) {
-  test(`${f.already_canceled ? 'keep moving after a visible clash' : 'avoid committing toward an own ricochet'} at ${f.job.slice(0,8)}:${f.tick}`, () => {
-    assert.deepEqual(plain(agent()(structuredClone(f.observation)).commands), f.expected);
+  test(`${f.already_canceled ? 'keep moving after a visible clash' : 'avoid committing toward an own ricochet'} on a selected route at ${f.job.slice(0,8)}:${f.tick}`, () => {
+    assert.deepEqual(plain(agent()(routeObservation(f)).commands), f.expected);
   });
 }
+
+test('the recorded two-HP input now moves north without entering the eastbound own-ricochet path', () => {
+  const f = fixtures.find(f => f.job.startsWith('c651fdcf'));
+  assert.deepEqual(plain(agent()(structuredClone(f.observation)).commands), [{type: 'go'}]);
+  const inspect = new vm.Script(source + `
+    o => {
+      let result;
+      TankKit.step(o, (me, rivals, game) => {
+        const shells = shellRays(me, game, rivals);
+        result = {north:risk(me,0,shells,[],{bombs:[]}),east:risk(me,1,shells,[],{bombs:[]})};
+      });
+      return result;
+    }`).runInNewContext({});
+  const result = plain(inspect(structuredClone(f.observation)));
+  assert.equal(result.north.cost, 0);
+  assert(result.east.cost > result.north.cost);
+  assert.equal(result.north.hpLoss, 0);
+});
 
 test('future reflection affects route cost without asserting damage or firing a shield', () => {
   const f = fixtures.find(f => f.job.startsWith('3cf1a54e'));
@@ -36,14 +61,14 @@ test('future reflection affects route cost without asserting damage or firing a 
 
 test('enemy-owned reflections are outside this own-shell route heuristic', () => {
   const f = fixtures.find(f => f.job.startsWith('c651fdcf'));
-  const o = structuredClone(f.observation);
+  const o = routeObservation(f);
   o.shells[0][3] = (o.me.seat + 1) % 4;
   assert.deepEqual(plain(agent()(o).commands), f.previous);
 });
 
 test('a brick absorbs the diagonal ray instead of generating a reflection', () => {
   const f = fixtures.find(f => f.job.startsWith('c651fdcf'));
-  const o = structuredClone(f.observation);
+  const o = routeObservation(f);
   o.map = o.map.map(row => row.replaceAll('s', 'b'));
   assert.deepEqual(plain(agent()(o).commands), f.previous);
 });
