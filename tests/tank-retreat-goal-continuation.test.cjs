@@ -18,16 +18,31 @@ function invoke(kit, observation) {
 }
 function prepare(modify = () => {}) {
   const kit = api();
+  let seed;
   for (let i = 0; i < 2; i++) {
     const o = structuredClone(fixture.observations[i]);
     if (i === 0) o.map = structuredClone(fixture.map);
     modify(o, i);
     invoke(kit, o);
+    if (i === 1) seed = o;
   }
+  assert.equal(kit.peek(), null, 'The deferred packet has not issued a new departure');
+  // A representative body-ready view issues the actual new retreat command.
+  // The old trace did not contain this extra observation.
+  const ready = structuredClone(seed); ready.tick += 2;
+  Object.assign(ready.me,{moving:false,x:ready.me.cell[0]+.5,y:ready.me.cell[1]+.5,
+    skillCd:ready.me.skillCd-2});
+  invoke(kit,ready);
   assert.deepEqual(plain(kit.peek().goal), [14,14]);
   return kit;
 }
-function next() { return structuredClone(fixture.observations[2]); }
+function next() {
+  // One tick remains in this representative continuation view, so the new
+  // observation filter leaves the existing continuation choice available.
+  const o=structuredClone(fixture.observations[2]);o.tick++;
+  Object.assign(o.me,{y:13.1667,skillCd:o.me.skillCd-1});
+  return o;
+}
 function destination(o, out) {
   let heading = o.me.hull;
   for (const c of out.commands) {
@@ -37,11 +52,11 @@ function destination(o, out) {
   return null;
 }
 
-test('the recorded missing-rival window completes its two-step retreat', () => {
+test('a body-ready view of the recorded missing-rival window can complete its two-step retreat', () => {
   const kit = prepare(), o = next(), out = invoke(kit, o);
   assert.deepEqual(out.commands, [{type:'go'}]);
   assert.deepEqual(destination(o,out), [14,14]);
-  assert.equal(kit.peek().expires, 1033, 'A continued command does not extend the original deadline');
+  assert.equal(kit.peek().expires, 1035, 'A continued command does not extend the issued departure deadline');
 });
 
 for (const [name,pickup,commands] of [
@@ -105,15 +120,15 @@ test('a dead triggering rival cannot support continuation', () => {
 });
 
 test('the last valid rival-memory tick permits a stationary continuation', () => {
-  const kit = prepare(), o = next(); o.tick = 1029;
-  Object.assign(o.me,{x:14.5,y:13.5,moving:false,skillCd:79});
+  const kit = prepare(), o = next(); o.tick = 1031;
+  Object.assign(o.me,{x:14.5,y:13.5,moving:false,skillCd:77});
   assert.deepEqual(destination(o,invoke(kit,o)), [14,14]);
-  assert.equal(kit.peek().expires, 1033);
+  assert.equal(kit.peek().expires, 1035);
 });
 
 test('a rival observation older than eight ticks restores the ordinary route', () => {
-  const kit = prepare(), o = next(); o.tick = 1030;
-  Object.assign(o.me,{x:14.5,y:13.5,moving:false,skillCd:78});
+  const kit = prepare(), o = next(); o.tick = 1032;
+  Object.assign(o.me,{x:14.5,y:13.5,moving:false,skillCd:76});
   assert.deepEqual(invoke(kit,o).commands, reverse);
   assert.equal(kit.peek(), null);
 });
@@ -125,7 +140,7 @@ test('HP recovery releases the old low-health exit', () => {
 });
 
 test('a shield becoming ready during the issued move releases the old goal', () => {
-  const kit = prepare((o,i) => { o.me.skillCd = i === 0 ? 8 : 5; }), o = next();
+  const kit = prepare((o,i) => { o.me.skillCd = i === 0 ? 10 : 7; }), o = next();
   o.me.skillCd = 0;
   invoke(kit,o);
   assert.equal(kit.peek(), null);
@@ -157,4 +172,27 @@ test('a tactical move in another direction cannot record the proposed goal', () 
     kit.recordRetreatGoal(me,rivals,game,{commands:[{type:'turn',side:'right'},{type:'go'}],speech:[]});
   });
   assert.equal(kit.peek(), null);
+});
+
+test('the old moving observations never seed a phantom departure after body deferral',()=>{
+  const kit=api();
+  for(let i=0;i<fixture.observations.length;i++){
+    const o=structuredClone(fixture.observations[i]);if(!i)o.map=fixture.map;
+    const out=invoke(kit,o);
+    if(i>0)assert.deepEqual(out.commands,[]);
+  }
+  assert.equal(kit.peek(),null);
+});
+
+test('deferring a continuation preserves its already issued goal until the body-ready view',()=>{
+  const kit=prepare(),issued=plain(kit.peek());
+  const moving=structuredClone(fixture.observations[2]);
+  assert.deepEqual(invoke(kit,moving).commands,[]);
+  assert.deepEqual(plain(kit.peek()),issued,'the current issued exit is still pending');
+  const ready=structuredClone(moving);ready.tick+=2;
+  Object.assign(ready.me,{moving:false,x:14.5,y:13.5,skillCd:ready.me.skillCd-2});
+  const out=invoke(kit,ready);
+  assert.deepEqual(out.commands,[{type:'go'}]);
+  assert.deepEqual(destination(ready,out),issued.goal);
+  assert.equal(kit.peek().expires,issued.expires);
 });

@@ -1,0 +1,485 @@
+{
+  "job": "bfe3522c-c273-48be-8038-1c325298d583",
+  "seat": 2,
+  "legal_history_source": "Full58ec097 policy history on the frozen V15 trace; cached map comes only from preceding observations.",
+  "cases": [
+    {
+      "tick": 148,
+      "observation": {
+        "tick": 148,
+        "first": false,
+        "size": 21,
+        "center": [
+          10.5,
+          10.5
+        ],
+        "me": {
+          "seat": 2,
+          "x": 14.1667,
+          "y": 10.5,
+          "cell": [
+            13,
+            10
+          ],
+          "moving": true,
+          "hull": 3,
+          "turret": 1,
+          "hp": 1,
+          "ammo": 4,
+          "fireCd": 0,
+          "reload": 0,
+          "skill": "shield",
+          "skillCd": 54,
+          "effects": {},
+          "shieldHp": 0,
+          "pierce": false,
+          "bombCd": 0,
+          "bombActive": false,
+          "lives": 3,
+          "score": 6,
+          "kills": 0,
+          "deaths": 0,
+          "stars": 0
+        },
+        "rivals": [],
+        "board": [
+          [
+            0,
+            4,
+            2,
+            1
+          ],
+          [
+            1,
+            11,
+            3,
+            1
+          ],
+          [
+            2,
+            6,
+            3,
+            1
+          ],
+          [
+            3,
+            8,
+            3,
+            1
+          ]
+        ],
+        "shells": [],
+        "pickups": [
+          [
+            "ammo",
+            13.5,
+            4.5
+          ],
+          [
+            "ammo",
+            16.5,
+            13.5
+          ],
+          [
+            "ammo",
+            7.5,
+            16.5
+          ]
+        ],
+        "bombs": [],
+        "events": [],
+        "map": [
+          "sssssssssssssssssssss",
+          "s.....g.......bmg...s",
+          "s.....g..gbmg.......s",
+          "s......mm..g....b...s",
+          "sg.b.s.....ms.b.....s",
+          "sm....bg.b..w...s...s",
+          "sb..b.bm...g.bbb..ggs",
+          "s.....bs.b...s.g.m..s",
+          "s.g.sw...gg......m..s",
+          "s.mgm.g.....gb.b..g.s",
+          "s.b.....g...g.....b.s",
+          "s.g..b.bg.....g.mgm.s",
+          "s..m......gg...ws.g.s",
+          "s..m.gms...b.sb.....s",
+          "sgg..bbb.g...mb.b..bs",
+          "s...s...w..b.gb....ms",
+          "s.....b.sm.....s.b.gs",
+          "s...b....g..mm......s",
+          "s.......gmbg..g.....s",
+          "s...gmb.......g.....s",
+          "sssssssssssssssssssss"
+        ]
+      },
+      "state": {
+        "retreatMemory": {
+          "until": 202,
+          "hp": 1,
+          "lives": 3
+        },
+        "retreatSteps": [
+          {
+            "tick": 135,
+            "lives": 3,
+            "hp": 1,
+            "origin": [
+              12,
+              11
+            ],
+            "exit": [
+              13,
+              11
+            ],
+            "enemies": [
+              3
+            ]
+          },
+          {
+            "tick": 137,
+            "lives": 3,
+            "hp": 1,
+            "origin": [
+              13,
+              11
+            ],
+            "exit": [
+              14,
+              11
+            ],
+            "enemies": [
+              3
+            ]
+          }
+        ],
+        "retreatGoalMemory": null,
+        "rivalHistory": [
+          [
+            3,
+            {
+              "tick": 140,
+              "rival": {
+                "seat": 3,
+                "x": 8.8333,
+                "y": 12.5,
+                "cell": [
+                  8,
+                  12
+                ],
+                "moving": true,
+                "hull": 3,
+                "turret": 2,
+                "hp": 2,
+                "effects": {}
+              }
+            }
+          ]
+        ]
+      },
+      "parent_action": {
+        "commands": [
+          {
+            "type": "go"
+          }
+        ],
+        "speech": []
+      }
+    },
+    {
+      "tick": 529,
+      "observation": {
+        "tick": 529,
+        "first": false,
+        "size": 21,
+        "center": [
+          10.5,
+          10.5
+        ],
+        "me": {
+          "seat": 2,
+          "x": 11.1667,
+          "y": 10.5,
+          "cell": [
+            10,
+            10
+          ],
+          "moving": true,
+          "hull": 3,
+          "turret": 5,
+          "hp": 1,
+          "ammo": 3,
+          "fireCd": 0,
+          "reload": 6,
+          "skill": "shield",
+          "skillCd": 92,
+          "effects": {},
+          "shieldHp": 0,
+          "pierce": false,
+          "bombCd": 0,
+          "bombActive": false,
+          "lives": 1,
+          "score": 6,
+          "kills": 0,
+          "deaths": 2,
+          "stars": 2
+        },
+        "rivals": [
+          {
+            "seat": 0,
+            "x": 10.5,
+            "y": 11.5,
+            "cell": [
+              10,
+              11
+            ],
+            "moving": false,
+            "hull": 2,
+            "turret": 2,
+            "hp": 2,
+            "effects": {}
+          },
+          {
+            "seat": 1,
+            "x": 11.1667,
+            "y": 6.5,
+            "cell": [
+              11,
+              6
+            ],
+            "moving": true,
+            "hull": 3,
+            "turret": 4,
+            "hp": 1,
+            "effects": {}
+          },
+          {
+            "seat": 3,
+            "x": 9.5,
+            "y": 7.5,
+            "cell": [
+              9,
+              7
+            ],
+            "moving": false,
+            "hull": 2,
+            "turret": 1,
+            "hp": 3,
+            "effects": {}
+          }
+        ],
+        "board": [
+          [
+            0,
+            19,
+            2,
+            1
+          ],
+          [
+            1,
+            13,
+            2,
+            1
+          ],
+          [
+            2,
+            6,
+            1,
+            1
+          ],
+          [
+            3,
+            11,
+            2,
+            1
+          ]
+        ],
+        "shells": [
+          [
+            11.5,
+            9.5,
+            3,
+            3
+          ],
+          [
+            13.5,
+            11.5,
+            2,
+            0
+          ]
+        ],
+        "pickups": [
+          [
+            "ammo",
+            7.5,
+            16.5
+          ],
+          [
+            "ammo",
+            4.5,
+            4.5
+          ],
+          [
+            "repair",
+            3.5,
+            3.5
+          ],
+          [
+            "repair",
+            17.5,
+            3.5
+          ],
+          [
+            "repair",
+            17.5,
+            17.5
+          ],
+          [
+            "repair",
+            3.5,
+            17.5
+          ]
+        ],
+        "bombs": [],
+        "map": [
+          "sssssssssssssssssssss",
+          "s.....g.......bmg...s",
+          "s.....g..gbmg.......s",
+          "s......mm..g....b...s",
+          "sg.b.s......s.b.....s",
+          "sm....bg.b..w...s...s",
+          "sb..b.b....g..bb..ggs",
+          "s.....bs.....s.g.m..s",
+          "s.g.sw...gg......m..s",
+          "s.mg..g.....gb.b..g.s",
+          "s.b.....g...g.....b.s",
+          "s.g..b..g.....g.mgm.s",
+          "s..m......gg...ws.g.s",
+          "s..m.gms.....sb.....s",
+          "sgg..bbb.g...mb.b..bs",
+          "s...s...w....gb....ms",
+          "s.....b.s......s.b.gs",
+          "s...b....g..mm......s",
+          "s.......gm.g..g.....s",
+          "s...gmb.......g.....s",
+          "sssssssssssssssssssss"
+        ],
+        "events": []
+      },
+      "state": {
+        "retreatMemory": {
+          "until": 621,
+          "hp": 1,
+          "lives": 1
+        },
+        "retreatSteps": [
+          {
+            "tick": 523,
+            "lives": 1,
+            "hp": 1,
+            "origin": [
+              11,
+              11
+            ],
+            "exit": [
+              11,
+              10
+            ],
+            "enemies": [
+              0,
+              3
+            ]
+          },
+          {
+            "tick": 527,
+            "lives": 1,
+            "hp": 1,
+            "origin": [
+              11,
+              10
+            ],
+            "exit": [
+              10,
+              10
+            ],
+            "enemies": [
+              0,
+              1,
+              3
+            ]
+          }
+        ],
+        "retreatGoalMemory": null,
+        "rivalHistory": [
+          [
+            0,
+            {
+              "tick": 527,
+              "rival": {
+                "seat": 0,
+                "x": 10.5,
+                "y": 11.5,
+                "cell": [
+                  10,
+                  11
+                ],
+                "moving": false,
+                "hull": 0,
+                "turret": 2,
+                "hp": 1,
+                "effects": {}
+              }
+            }
+          ],
+          [
+            3,
+            {
+              "tick": 527,
+              "rival": {
+                "seat": 3,
+                "x": 9.5,
+                "y": 7.5,
+                "cell": [
+                  9,
+                  7
+                ],
+                "moving": false,
+                "hull": 1,
+                "turret": 3,
+                "hp": 3,
+                "effects": {}
+              }
+            }
+          ],
+          [
+            1,
+            {
+              "tick": 527,
+              "rival": {
+                "seat": 1,
+                "x": 11.5,
+                "y": 6.5,
+                "cell": [
+                  11,
+                  6
+                ],
+                "moving": false,
+                "hull": 3,
+                "turret": 4,
+                "hp": 1,
+                "effects": {}
+              }
+            }
+          ]
+        ]
+      },
+      "parent_action": {
+        "commands": [
+          {
+            "type": "wait"
+          }
+        ],
+        "speech": []
+      }
+    }
+  ]
+}

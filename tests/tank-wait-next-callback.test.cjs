@@ -54,9 +54,9 @@ for (const [name, effect, duration, expected] of [
   assert.deepEqual(act(o), expected);
 });
 
-test('the return warning does not invent a shield or shot at one HP with a ready skill', () => {
+test('the return warning keeps the guns idle while one HP asks for its body-ready view', () => {
   const o = input(); o.me.hp = 1; o.me.skillCd = 0;
-  assert.deepEqual(act(o), fixture.expected);
+  assert.deepEqual(act(o), {commands:[],speech:[]});
 });
 
 test('an obstructed north cell keeps the original available body route', () => {

@@ -5,7 +5,13 @@ const vm = require('node:vm');
 const {test} = require('node:test');
 const {validate} = require('../tools/check-tank-trace.cjs');
 const source = fs.readFileSync(path.join(__dirname, '../agents/tank/agent.js'), 'utf8');
-const script = new vm.Script(source + '\nact');
+const script = new vm.Script(source + `
+  act.testReturnCells=o=>{
+    let value;
+    TankKit.step(o,(me,rivals,game)=>{value=Array.from(recentRetreatCells(me,rivals,game));});
+    return value;
+  };
+  act;`);
 const plain = x => JSON.parse(JSON.stringify(x));
 const dirs = [[0,-1],[1,0],[0,1],[-1,0]];
 function input({tick=350,first=true,me={},rivals=[],pickups=[],board}={}) {
@@ -113,7 +119,9 @@ test('a one-step star in another direction stays reachable after a retreat',()=>
 
 test('an uncompleted exit is not treated as an observed arrival',()=>{
   const act=withdrawn(),o=after({me:{x:10.8333,y:10.5,cell:[11,10],moving:true,hull:1,skillCd:45}});
-  assert.deepEqual(destination(o,drive(act,o)),[10,10]);
+  assert.deepEqual(drive(act,o).commands,[],'the still-moving body asks for its ready-tick view');
+  assert.deepEqual(plain(act.testReturnCells(structuredClone(o))),[],
+    'the uncompleted move has not yet made its old origin a forbidden return cell');
 });
 
 test('an unexecuted departure does not block a route from the unchanged original cell',()=>{

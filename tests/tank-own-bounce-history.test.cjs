@@ -3,16 +3,23 @@ const {test}=require('node:test');
 const source=fs.readFileSync(process.env.TANK_POLICY_SOURCE||path.join(__dirname,'../agents/tank/agent.js'),'utf8');
 const fixtures=JSON.parse(fs.readFileSync(path.join(__dirname,'fixtures/own-bounce-history.json')));
 const plain=x=>JSON.parse(JSON.stringify(x));
-const script=new vm.Script(source+`\n({
- run:o=>{const action=act(o);return {action,counts:typeof ownBounceCounts==='undefined'?[]:Array.from(ownBounceCounts)};},
+// Inspect the defensive route before the final observation boundary, while
+// still executing the complete act() and checking its actual returned packet.
+const plannedSource='let testBodyPlan=null;\n'+source.replace(
+ '  refreshOneHpBody(context[0], context[1], context[2], out);',
+ '  testBodyPlan=JSON.parse(JSON.stringify(out));\n  refreshOneHpBody(context[0], context[1], context[2], out);');
+const script=new vm.Script(plannedSource+`\n({
+ run:o=>{const action=act(o);return {action,plan:testBodyPlan,counts:typeof ownBounceCounts==='undefined'?[]:Array.from(ownBounceCounts)};},
  observe:(o,out)=>{let counts;TankKit.step(o,(me,rivals,game)=>{
    observeOwnBounces(me,game);counts=Array.from(ownBounceCounts);recordPossibleOwnShots(me,game,out);
  });return counts;}
 })`);
 const api=()=>script.runInNewContext({});
 function play(f){const a=api();let result;for(const r of f.rows)result=plain(a.run(structuredClone(r.observation)));return {a,result};}
-for(const f of fixtures.slice(0,2))test(`exhausted shell retains the parent route at ${f.job.slice(0,8)}`,()=>{
- const {result}=play(f);assert.deepEqual(result.action,f.rows.at(-1).recorded);
+for(const f of fixtures.slice(0,2))test(`exhausted shell retains the planned parent route at ${f.job.slice(0,8)}`,()=>{
+ const {result}=play(f);assert.deepEqual(result.plan,f.rows.at(-1).recorded);
+ const expected=f.job.startsWith('958ecc99')?{...f.rows.at(-1).recorded,commands:[]}:f.rows.at(-1).recorded;
+ assert.deepEqual(result.action,expected);
  assert.equal(Math.max(...result.counts.map(x=>x[1])),2);
 });
 test('real reflection warning survives the bounce-history filter',()=>{

@@ -2,7 +2,7 @@
  * 方法类别: 规则与状态机
  * 核心思路: 争夺星核和补给前，比较短距离移动中的炮弹、爆炸和受瞄准风险。
  * 数据与训练: 只使用比赛提供的观察；没有训练参数。
- * 本版改动: 保留短撤离目标续行；取消远修理且中央路线暂不可达时，保留当前已瞄准的射击。
+ * 本版改动: 保留短撤离和中央受阻射击；一血移动余两拍时保留炮组，车身可用后先重新观察。
 END */
 // Based on the official Controller example for AGX tank rsi-tank-3.1.
 // https://agx.cool/#/docs/tank
@@ -1446,6 +1446,17 @@ function refreshTwoHpBody(me, rivals, game, out) {
   }
 }
 
+// Reapply the established one-HP queue boundary to the current controller.
+// The short gun prefix ends before the committed move frees the body; leave
+// the next body choice to a fresh observation, including unseen new threats.
+function refreshOneHpBody(me, rivals, game, out) {
+  if (me.hp !== 1 || !me.moving || me.effects?.boost || committedMove(me).remaining !== 2) return;
+  const body = c => c.type === 'go' || c.type === 'turn' || c.type === 'wait';
+  const first = out.commands.findIndex(body);
+  if (first >= 0 && first <= 2 && out.commands.slice(first).every(body))
+    out.commands.splice(first);
+}
+
 // ==== Official tank driving kit (copy at the start or end of a strategy) ====
 // The platform calls the standard act(o) entry and receives {commands, speech, loadout?}.
 // This adapter exposes onIdle(me, rivals, game) and calls it when the queue is empty.
@@ -1538,6 +1549,7 @@ function act(o) {
   stageForStars(context[0], context[1], context[2], out);
   skipFastOwnReturn(context[0], context[1], context[2], out);
   refreshTwoHpBody(context[0], context[1], context[2], out);
+  refreshOneHpBody(context[0], context[1], context[2], out);
   recordRetreatGoal(context[0], context[1], context[2], out);
   recordPossibleOwnShots(context[0], context[2], out);
   recordRetreatStep(context[0], context[1], context[2], out);

@@ -323,7 +323,16 @@
         "type": "go"
       }
     ],
-    "reason": "Aim and fire fit in the current movement before a later hit on the selected body path."
+    "reason": "Aim and fire fit in the current movement before a later hit on the selected body path.",
+    "expected_with_current_one_hp_refresh": [
+      {
+        "type": "aim",
+        "dir": 6
+      },
+      {
+        "type": "fire"
+      }
+    ]
   },
   {
     "job": "3aced84e-a7b6-4391-be95-f9b43e31809d",
@@ -491,6 +500,7 @@
         "type": "go"
       }
     ],
-    "reason": "Do not intercept a shell that a visible rival must stop this tick."
+    "reason": "Do not intercept a shell that a visible rival must stop this tick.",
+    "expected_with_current_one_hp_refresh": []
   }
 ]

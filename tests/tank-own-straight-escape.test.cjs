@@ -7,8 +7,16 @@ function run(observation) {
   const act = new vm.Script(source+'\nact').runInNewContext({});
   return JSON.parse(JSON.stringify(act(structuredClone(observation))));
 }
-for (const f of fixtures) test(`choose a different step before the returning own ray at ${f.job.slice(0,8)}:${f.tick}`,()=>{
-  assert.deepEqual(run(f.observation),f.candidate);
+function planned(observation) {
+  const instrumented='let testBodyPlan=null;\n'+source.replace(
+    '  refreshOneHpBody(context[0], context[1], context[2], out);',
+    '  testBodyPlan=JSON.parse(JSON.stringify(out));\n  refreshOneHpBody(context[0], context[1], context[2], out);');
+  const invoke=new vm.Script(instrumented+'\n(o)=>{act(o);return testBodyPlan;}').runInNewContext({});
+  return JSON.parse(JSON.stringify(invoke(structuredClone(observation))));
+}
+for (const f of fixtures) test(`plan a different step before the returning own ray at ${f.job.slice(0,8)}:${f.tick}`,()=>{
+  assert.deepEqual(planned(f.observation),f.candidate);
+  assert.deepEqual(run(f.observation),f.tick===527?{commands:[],speech:[]}:f.candidate);
 });
 const example = fixtures.find(f=>f.tick===527);
 for (const [name, mutate] of [
@@ -22,7 +30,7 @@ for (const [name, mutate] of [
   ['steel blocking the observed ray',o=>{const row=[...o.map[11]];row[7]='s';o.map[11]=row.join('');}],
 ]) test(`${name} preserves the original turn`,()=>{
   const o=structuredClone(example.observation);mutate(o);
-  assert.deepEqual(run(o),example.parent);
+  assert.deepEqual(planned(o),example.parent);
 });
 for (const [name, mutate, commands] of [
   ['guard expires before contact',o=>{o.me.effects.spawn_guard=6;},[{type:'go'}]],
@@ -30,5 +38,11 @@ for (const [name, mutate, commands] of [
   ['shield expires before contact',o=>{o.me.effects.shield=6;o.me.shieldHp=1;},[{type:'wait'}]],
 ]) test(`${name} keeps a route away from the returning shell`,()=>{
   const o=structuredClone(example.observation);mutate(o);
-  assert.deepEqual(run(o),{commands,speech:[]});
+  assert.deepEqual(planned(o),{commands,speech:[]});
+});
+
+test('the actual one-HP packet defers the body while the original escape plan remains available',()=>{
+  assert.deepEqual(run(example.observation),{commands:[],speech:[]});
+  const o=structuredClone(example.observation);o.me.effects.spawn_guard=7;
+  assert.deepEqual(run(o),{commands:[],speech:[]});
 });

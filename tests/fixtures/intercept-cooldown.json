@@ -710,6 +710,15 @@
       {
         "type": "go"
       }
+    ],
+    "expected_with_current_one_hp_refresh": [
+      {
+        "type": "aim",
+        "dir": 7
+      },
+      {
+        "type": "fire"
+      }
     ]
   },
   {
