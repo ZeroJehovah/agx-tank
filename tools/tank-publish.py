@@ -3,6 +3,7 @@
 
 import argparse
 import hashlib
+import importlib.util
 import json
 import os
 import subprocess
@@ -27,6 +28,30 @@ def source_digest(data):
 
 def git(*args):
     return subprocess.check_output(["git", "-C", str(REPO), *args])
+
+
+def load_reporter():
+    spec = importlib.util.spec_from_file_location("tank_report_for_publish", REPO / "tools/tank-report.py")
+    reporter = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(reporter)
+    return reporter
+
+
+def verified_local_samples(eligible, digest):
+    # Retain the reporter's complete checksum, metadata and final-replay
+    # validation. Unrelated historical games cannot qualify for this API
+    # snapshot and need not be parsed during a bounded release operation.
+    reporter = load_reporter()
+    expected = {f"{job}-seat-{seat}.jsonl": (job, seat) for job, seat in eligible}
+    samples = set()
+    for trace in sorted((DATA / "traces").glob("*.jsonl")):
+        identity = expected.get(trace.name)
+        if identity is None:
+            continue
+        match = reporter.game_summary(trace)
+        if (match["job"], match["seat"]) == identity and match["source_sha256"] == digest:
+            samples.add(match["job"])
+    return sorted(samples)
 
 
 class Release:
@@ -94,11 +119,7 @@ class Release:
         eligible = {(j["id"], p["seat"]) for j in response["items"] if j.get("rated")
                     and j.get("status") == "succeeded" and j.get("competition_id") == COMPETITION
                     for p in j["participants"] if p.get("is_mine")}
-        # The local reporter validates trace byte checksums, seat identity, the
-        # frozen hash and the final replay frame before returning a match.
-        report = json.loads(subprocess.check_output([sys.executable, str(REPO / "tools/tank-report.py")]))
-        return sorted({m["job"] for m in report["matches"] if m["source_sha256"] == digest
-                       and (m["job"], m["seat"]) in eligible})
+        return verified_local_samples(eligible, digest)
 
     def publish(self, baseline, baseline_digest, source, digest, notes):
         route = f"/competitions/{COMPETITION}/submissions"

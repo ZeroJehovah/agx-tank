@@ -6,6 +6,8 @@ import io
 import json
 from pathlib import Path
 import sys
+import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest import mock
 
@@ -114,6 +116,42 @@ class ReleaseReceiptTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "did not confirm the pinned source"):
             publisher.main()
         call.assert_not_called()
+
+
+class RankedSampleTests(unittest.TestCase):
+    def fixture(self, names, summaries):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+        traces = root / "traces"
+        traces.mkdir()
+        for name in names:
+            (traces / name).write_text("fixture")
+        checked = mock.Mock(side_effect=lambda file: summaries[file.name])
+        self.addCleanup(mock.patch.stopall)
+        mock.patch.object(publisher, "DATA", root).start()
+        mock.patch.object(publisher, "load_reporter", return_value=SimpleNamespace(game_summary=checked)).start()
+        return checked
+
+    def test_only_current_api_jobs_use_the_full_reporter_validator(self):
+        checked = self.fixture(["owned-seat-1.jsonl", "old-seat-2.jsonl", "unrelated-seat-0.jsonl"], {
+            "owned-seat-1.jsonl": {"job": "owned", "seat": 1, "source_sha256": DIGEST},
+            "old-seat-2.jsonl": {"job": "old", "seat": 2, "source_sha256": "other-source"}})
+        samples = publisher.verified_local_samples({("owned", 1), ("old", 2), ("missing", 3)}, DIGEST)
+        self.assertEqual(samples, ["owned"])
+        self.assertEqual([call.args[0].name for call in checked.call_args_list],
+                         ["old-seat-2.jsonl", "owned-seat-1.jsonl"])
+
+    def test_an_eligible_trace_that_fails_validation_stops_the_release(self):
+        checked = self.fixture(["owned-seat-1.jsonl"], {})
+        checked.side_effect = ValueError("Incomplete or mismatched training trace")
+        with self.assertRaisesRegex(ValueError, "Incomplete"):
+            publisher.verified_local_samples({("owned", 1)}, DIGEST)
+
+    def test_filename_alone_does_not_establish_owned_job_and_seat_identity(self):
+        self.fixture(["owned-seat-1.jsonl"], {"owned-seat-1.jsonl": {
+            "job": "different-job", "seat": 1, "source_sha256": DIGEST}})
+        self.assertEqual(publisher.verified_local_samples({("owned", 1)}, DIGEST), [])
 
 
 if __name__ == "__main__":
