@@ -25,6 +25,103 @@ function snapshot({ me = {}, rivals = [], shells = [], pickups = [], bombs = [],
 
 const types = out => Array.from(out.commands, c => c.type);
 
+function nearbyStarTurnSnapshot(options = {}) {
+  return snapshot({pickups: [['star', 9.5, 9.5]], ...options,
+    me: {hull: 3, turret: 6, skillCd: 30, deaths: 0, lives: 3, ...options.me}});
+}
+
+test('start an equally short nearby star route without an initial turn at two or three HP', () => {
+  for (const hp of [2, 3]) {
+    const out = agent()(nearbyStarTurnSnapshot({me: {hp}}));
+    assert.deepEqual(types(out), ['go']);
+  }
+});
+
+test('choose the forward first step of an equally short diagonal star route in every heading', () => {
+  const headings = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+  for (let hull = 0; hull < 4; hull++) {
+    const forward = headings[hull], left = headings[(hull + 3) % 4];
+    const pickups = [['star', 10.5 + forward[0] + left[0], 10.5 + forward[1] + left[1]]];
+    assert.deepEqual(types(agent()(nearbyStarTurnSnapshot({me: {hull}, pickups}))), ['go']);
+  }
+});
+
+test('keep the one-HP nearby star route and its original initial turn', () => {
+  assert.deepEqual(types(agent()(nearbyStarTurnSnapshot({me: {hp: 1}}))), ['turn', 'go']);
+});
+
+test('compare nearby star routes from the committed destination while still moving', () => {
+  const o = nearbyStarTurnSnapshot({me: {x: 11.1667, moving: true}});
+  assert.deepEqual(types(agent()(o)), ['go']);
+});
+
+test('keep the original first step for a star more than four moves away', () => {
+  const out = agent()(nearbyStarTurnSnapshot({pickups: [['star', 8.5, 7.5]]}));
+  assert.deepEqual(JSON.parse(JSON.stringify(out.commands)), [{type: 'turn', side: 'right'}, {type: 'go'}]);
+});
+
+test('do not prefer a longer star route merely because its first step needs no turn', () => {
+  const out = agent()(nearbyStarTurnSnapshot({pickups: [['star', 10.5, 9.5], ['star', 8.5, 10.5]]}));
+  assert.deepEqual(JSON.parse(JSON.stringify(out.commands)), [{type: 'turn', side: 'right'}, {type: 'go'}]);
+});
+
+test('keep the nearby repair route ahead of the new star turn preference', () => {
+  const out = agent()(nearbyStarTurnSnapshot({me: {hp: 2}, pickups: [['repair', 9.5, 9.5], ['star', 8.5, 10.5]]}));
+  assert.deepEqual(JSON.parse(JSON.stringify(out.commands)), [{type: 'turn', side: 'right'}, {type: 'go'}]);
+});
+
+test('keep the empty-magazine ammo route without applying the star tie preference', () => {
+  const out = agent()(nearbyStarTurnSnapshot({me: {ammo: 0}, pickups: [['ammo', 9.5, 9.5]]}));
+  assert.deepEqual(JSON.parse(JSON.stringify(out.commands)), [{type: 'turn', side: 'right'}, {type: 'go'}]);
+});
+
+test('wait when the committed destination already holds the visible star', () => {
+  const out = agent()(nearbyStarTurnSnapshot({pickups: [['star', 10.5, 10.5]]}));
+  assert.deepEqual(types(out), ['wait']);
+});
+
+test('turn around a wall instead of using the blocked forward star exit', () => {
+  const out = agent()(nearbyStarTurnSnapshot({blocks: [[9, 10, 's']]}));
+  assert.deepEqual(JSON.parse(JSON.stringify(out.commands)), [{type: 'turn', side: 'right'}, {type: 'go'}]);
+});
+
+test('keep a known bomb footprint out of the faster first-step preference', () => {
+  const out = agent()(nearbyStarTurnSnapshot({bombs: [[7.5, 10.5, 6, 1]]}));
+  assert.deepEqual(JSON.parse(JSON.stringify(out.commands)), [{type: 'turn', side: 'right'}, {type: 'go'}]);
+});
+
+test('do not route through a reserved forward cell while reducing star turns', () => {
+  const choose = new vm.Script(fs.readFileSync(file, 'utf8') + `
+    o => {let result;TankKit.step(o,(me,rivals,game)=>{
+      result=nearStarRoute(me,game,new Set(['9,10']),rivals);
+    });return result;}`).runInNewContext({});
+  assert.deepEqual(JSON.parse(JSON.stringify(choose(nearbyStarTurnSnapshot()))), {dir: 0, steps: 2});
+});
+
+test('preserve the immediate interception and original route when a shell threatens the step', () => {
+  const o = nearbyStarTurnSnapshot({shells: [[8.5, 10.5, 2, 1]]});
+  const out = agent()(o);
+  assert.deepEqual(types(out), ['fire', 'turn', 'go']);
+  assert.deepEqual(shotAt(o, out), {tick: 70, dir: 6, life: 0, observation_tick: 70});
+});
+
+test('keep the original star route when the fewer-turn exit increases current aim exposure', () => {
+  const rival = {seat: 1, x: 9.5, y: 13.5, cell: [9, 13], moving: false,
+    hull: 0, turret: 0, hp: 3, effects: {}};
+  const out = agent()(nearbyStarTurnSnapshot({rivals: [rival]}));
+  assert.deepEqual(JSON.parse(JSON.stringify(out.commands)), [{type: 'turn', side: 'right'}, {type: 'go'}]);
+});
+
+test('skip an equally short first step into a rival committed destination', () => {
+  const rival = {seat: 1, x: 9.5, y: 11.1667, cell: [9, 11], moving: true,
+    hull: 0, turret: 4, hp: 3, effects: {}};
+  const choose = new vm.Script(fs.readFileSync(file, 'utf8') + `
+    o => {let result;TankKit.step(o,(me,rivals,game)=>{
+      result=nearStarRoute(me,game,new Set(['9,11']),rivals);
+    });return result;}`).runInNewContext({});
+  assert.deepEqual(JSON.parse(JSON.stringify(choose(nearbyStarTurnSnapshot({rivals: [rival]})))), {dir: 0, steps: 2});
+});
+
 const contactFixtures = JSON.parse(fs.readFileSync(
   path.join(__dirname, 'fixtures/intercept-contact-phase.json'), 'utf8'));
 for (const fixture of contactFixtures) {
