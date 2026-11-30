@@ -2,7 +2,7 @@
  * 方法类别: 规则与状态机
  * 核心思路: 争夺星核和补给前，比较短距离移动中的炮弹、爆炸和受瞄准风险。
  * 数据与训练: 只使用比赛提供的观察；没有训练参数。
- * 本版改动: 保留短撤离和中央受阻射击；一血移动余两拍时保留炮组，车身可用后先重新观察。
+ * 本版改动: 利用空闲炮组在推进时转炮开火，按车身可用时点交错命令，并检查新射击的短时返弹。
 END */
 // Based on the official Controller example for AGX tank rsi-tank-3.1.
 // https://agx.cool/#/docs/tank
@@ -196,6 +196,7 @@ function advanceOwnRicochet(game, s, maxBounces = 1) {
     else { dx = -dx; dy = -dy; }
     s.dir = DIRS8.findIndex(d => d[0] === dx && d[1] === dy);
     s.bounces++;
+    s.x = x; s.y = y;
   }
   s.x = x; s.y = y;
   return true;
@@ -248,7 +249,7 @@ function recordPossibleOwnShots(me, game, out) {
     if (['go', 'turn', 'wait'].includes(c.type)) { body = true; continue; }
     if (c.type === 'aim') dir = c.dir;
     if (c.type === 'fire') {
-      if (body) ownUnknownFire = true;
+      if (body && !game.newMovingAim) ownUnknownFire = true;
       else {
         const [x, y] = muzzleAt(me, committedMove(me), gun);
         ownPossibleShots.push({x, y, dir, owner: me.seat, bounces: 0, tick: game.tick + gun});
@@ -923,6 +924,7 @@ function onIdle(me, rivals, game, avoidCommitted = false) {
     const shells = shellRays(me, game, rivals), rays = aimRays(game, rivals);
     const response = me.hp === 1 && !me.shieldHp && me.skillCd > 0 ? reactionRays(game, rivals) : [];
     let best = risk(me, dir, shells, rays, blasts, response);
+    const originalHpLoss = best.hpLoss;
     let bestCost = best.cost;
     if (bestCost > 0.4) {
       for (const next of [null, 0, 1, 2, 3]) {
@@ -943,6 +945,7 @@ function onIdle(me, rivals, game, avoidCommitted = false) {
         }
       }
     }
+    if (originalHpLoss > 0 && dir !== intent.dir) game.evadingDamage = true;
     // No commands have been queued yet. Replan at most once, only if the
     // chosen step enters a reserved cell; leave other moves and waits intact.
     if (!avoidCommitted && dir !== null) {
@@ -1212,6 +1215,7 @@ function chooseRefreshPreaim(me, rivals, game, out) {
 function prepareRefreshInterception(me, rivals, game, out) {
   const choice = chooseRefreshPreaim(me, rivals, game, out);
   if (choice) {
+    game.refreshDefense = choice;
     out.commands.splice(0);
     if (choice.turn) out.commands.push({type: 'aim', dir: choice.dir});
   }
@@ -1532,6 +1536,34 @@ const TankKit = (() => {
   }
   return {step, dirTo, tile};
 })();
+// Use an otherwise idle gun lane without delaying the original body lane.
+// For a move with two ticks left, both gun commands precede the body. With
+// zero/one tick left, place the first body command between aim and fire.
+function addMovingAim(me, rivals, game, out) {
+  if (me.hp < 2 || me.effects?.boost || me.fireCd !== 0 || me.ammo < 1 ||
+      out.commands.length > 14 ||
+      game.retreatRequested || game.retreatGoalIntent?.escaping || game.refreshDefense || game.evadingDamage ||
+      game.shells.some(s => s.owner === me.seat) ||
+      out.commands.some(c => !['go', 'turn'].includes(c.type)) ||
+      !out.commands.some(c => c.type === 'go')) return;
+  const shot = attackOptions(me, game, rivals).best;
+  if (!shot || shot.dir === me.turret || shot.elapsed > 3) return;
+  let dir = me.hull;
+  for (const c of out.commands) if (c.type === 'turn') dir = (dir + (c.side === 'right' ? 1 : 3)) % 4;
+  const origin = muzzleAt(me, committedMove(me), 1);
+  const shell = {x: origin[0], y: origin[1], dir: shot.dir, bounces: 0};
+  const points = motion(me, dir, 5);
+  for (let half = 1; half <= 8; half++) {
+    if (!advanceOwnRicochet(game, shell, 2)) break;
+    const t = 1 + Math.ceil(half / 2), p = points[t * 2];
+    if (shell.bounces && (p[0] - shell.x) ** 2 + (p[1] - shell.y) ** 2 < .25) return;
+  }
+  const aim = {type: 'aim', dir: shot.dir}, fire = {type: 'fire'};
+  if (committedMove(me).remaining >= 2) out.commands.unshift(aim, fire);
+  else {out.commands.unshift(aim);out.commands.splice(2, 0, fire);}
+  game.newMovingAim = true;
+}
+
 function act(o) {
   if (o.first) { retreatMemory = null; retreatSteps = []; retreatGoalMemory = null; }
   let context;
@@ -1550,6 +1582,7 @@ function act(o) {
   skipFastOwnReturn(context[0], context[1], context[2], out);
   refreshTwoHpBody(context[0], context[1], context[2], out);
   refreshOneHpBody(context[0], context[1], context[2], out);
+  addMovingAim(context[0], context[1], context[2], out);
   recordRetreatGoal(context[0], context[1], context[2], out);
   recordPossibleOwnShots(context[0], context[2], out);
   recordRetreatStep(context[0], context[1], context[2], out);
