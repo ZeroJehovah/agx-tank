@@ -826,6 +826,28 @@ function retreatPlan(me, game, rivals, avoid) {
   return best;
 }
 
+// In an existing low-health withdrawal, keep fallback routes from closing
+// on a recently observed rival that has just left sight. The remembered
+// committed destination is a route preference, not a new visible target.
+function recentRivalApproachCells(me, rivals, game, reach) {
+  const avoid = new Set();
+  if (me.hp !== 1 || !reach) return avoid;
+  const visible = new Set(rivals.map(r => r.seat));
+  for (const [seat, old] of recentRivalGuardMemory) {
+    const age = game.tick - old.tick;
+    if (visible.has(seat) || age < 1 || age > 8 ||
+        !game.scoreboard.some(r => r.seat === seat && r.alive && r.lives > 0)) continue;
+    const r = committedMove(old.rival, true);
+    const origin = Math.hypot(me.cell[0] + 0.5 - r.cx, me.cell[1] + 0.5 - r.cy);
+    const limit = Math.min(reach, origin);
+    for (const [dx, dy] of DIRS4) {
+      const x = me.cell[0] + dx, y = me.cell[1] + dy;
+      if (Math.hypot(x + 0.5 - r.cx, y + 0.5 - r.cy) < limit - 1e-9) avoid.add(key(x, y));
+    }
+  }
+  return avoid;
+}
+
 function strategicPlan(me, game, nearest, shots, occupied, blast, rivals = []) {
   if (retreatMemory && (game.tick >= retreatMemory.until || me.hp > retreatMemory.hp ||
       me.lives !== retreatMemory.lives || !vulnerableRange(me))) retreatMemory = null;
@@ -857,6 +879,7 @@ function strategicPlan(me, game, nearest, shots, occupied, blast, rivals = []) {
       for (let x = Math.max(0, Math.floor(r.cx) - radius); x <= Math.min(game.size - 1, Math.floor(r.cx) + radius); x++)
         if (Math.hypot(x + 0.5 - r.cx, y + 0.5 - r.cy) < spacing) navigationAvoid.add(key(x, y));
   }
+  if (spacing) for (const id of recentRivalApproachCells(me, rivals, game, spacing)) navigationAvoid.add(id);
   if (me.ammo === 0 && (path = pickupRoute(me, game, navigationAvoid, 'ammo', 4))) return {...path, objective: 'ammo'};
   if ((path = pickupRoute(me, game, navigationAvoid, 'star'))) {
     if (me.hp === 1) {
