@@ -2,7 +2,7 @@
  * 方法类别: 规则与状态机
  * 核心思路: 争夺星核和补给前，比较短距离移动中的炮弹、爆炸和受瞄准风险。
  * 数据与训练: 只使用比赛提供的观察；没有训练参数。
- * 本版改动: 保留一血提前观察；只在原风险为零的等长近星核路线中减少首步转向。
+ * 本版改动: 保留近星核少转向；两血原包为空时利用空闲炮组准备已有第三拍拦截方向。
 END */
 // Based on the official Controller example for AGX tank rsi-tank-3.1.
 // https://agx.cool/#/docs/tank
@@ -1211,8 +1211,9 @@ function committedRefreshFinisher(me, rivals, game) {
   return false;
 }
 
-function chooseRefreshPreaim(me, rivals, game, out) {
-  if (me.skill !== 'shield' || me.hp !== 1 || me.shieldHp ||
+function chooseRefreshPreaim(me, rivals, game, out, idleTwoHp = false) {
+  if (me.skill !== 'shield' ||
+      (me.hp !== 1 && !(idleTwoHp && me.hp === 2 && out.commands.length === 0)) || me.shieldHp ||
       me.effects?.boost || (me.effects?.spawn_guard || 0) >= 3 ||
       committedMove(me).remaining !== 2) return null;
   const shieldReady = me.skillCd <= 2;
@@ -1562,6 +1563,14 @@ const TankKit = (() => {
   }
   return {step, dirTo, tile};
 })();
+// Use only an already empty two-HP observation packet. The original body
+// queue and callback boundary are retained; the next observation decides fire.
+function prepareTwoHpIdlePreaim(me, rivals, game, out) {
+  if (me.hp !== 2 || out.commands.length) return;
+  const choice = chooseRefreshPreaim(me, rivals, game, out, true);
+  if (choice?.turn) out.commands.push({type: 'aim', dir: choice.dir});
+}
+
 function act(o) {
   if (o.first) { retreatMemory = null; retreatSteps = []; retreatGoalMemory = null; }
   let context;
@@ -1580,6 +1589,7 @@ function act(o) {
   skipFastOwnReturn(context[0], context[1], context[2], out);
   refreshTwoHpBody(context[0], context[1], context[2], out);
   refreshOneHpBody(context[0], context[1], context[2], out);
+  prepareTwoHpIdlePreaim(context[0], context[1], context[2], out);
   recordRetreatGoal(context[0], context[1], context[2], out);
   recordPossibleOwnShots(context[0], context[2], out);
   recordRetreatStep(context[0], context[1], context[2], out);
