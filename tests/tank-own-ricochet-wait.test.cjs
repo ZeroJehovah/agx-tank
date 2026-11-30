@@ -5,7 +5,15 @@ const vm=require('node:vm');
 const {test}=require('node:test');
 const source=fs.readFileSync(process.env.TANK_POLICY_SOURCE||path.join(__dirname,'../agents/tank/agent.js'),'utf8');
 const fixture=JSON.parse(fs.readFileSync(path.join(__dirname,'fixtures/own-ricochet-wait.json')));
-const input=()=>structuredClone(fixture.observation);
+const recordedInput=()=>structuredClone(fixture.observation);
+// Keep the old route while isolating the reflected-shell waiting horizon.
+// Star-route preferences are checked separately on the untouched observation.
+const input=()=>{
+  const o=recordedInput();
+  o.pickups=o.pickups.map(p=>p[0]==='star'?['ammo',p[1],p[2]]:p);
+  o.me.ammo=2;
+  return o;
+};
 const act=o=>JSON.parse(JSON.stringify(new vm.Script(source+'\nact').runInNewContext({})(o)));
 const original=[{type:'turn',side:'right'},{type:'turn',side:'right'},{type:'go'}];
 
@@ -51,4 +59,33 @@ test('an obstructed escape does not invent an available route',()=>{
   const o=input(),grid=o.map.map(r=>r.split(''));
   grid[8][11]='s';o.map=grid.map(r=>r.join(''));
   assert.notDeepEqual(act(o).commands,[{type:'go'}]);
+});
+
+function recordedStarRisk(o) {
+  const inspect=new vm.Script(source+`\no=>{let result;TankKit.step(o,(me,rivals,game)=>{
+    const shells=shellRays(me,game,rivals),empty={bombs:[]};
+    result={west:risk(me,3,shells,[],empty),north:risk(me,0,shells,[],empty),south:risk(me,2,shells,[],empty)};
+  });return result;}`).runInNewContext({});
+  return JSON.parse(JSON.stringify(inspect(o)));
+}
+
+test('the original star input vetoes a shorter-turn exit threatened by an own reflection',()=>{
+  const o=recordedInput(),r=recordedStarRisk(o);
+  assert(r.west.cost>r.north.cost);
+  assert.deepEqual(act(o).commands,[{type:'go'}]);
+});
+
+test('a risky original star route keeps its established own-shell escape',()=>{
+  const o=recordedInput();o.shells[0][0]-=1;o.shells[0][1]+=1;
+  const r=recordedStarRisk(o);
+  assert(r.south.cost>0);
+  assert.equal(r.west.cost,0);
+  assert.deepEqual(act(o).commands,[{type:'go'}]);
+});
+
+test('a zero-risk original star route can reduce its initial turns',()=>{
+  const o=recordedInput();o.shells=[];
+  const r=recordedStarRisk(o);
+  assert.equal(r.south.cost,0);assert.equal(r.west.cost,0);
+  assert.deepEqual(act(o).commands,[{type:'turn',side:'left'},{type:'go'}]);
 });

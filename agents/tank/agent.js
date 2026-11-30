@@ -2,7 +2,7 @@
  * 方法类别: 规则与状态机
  * 核心思路: 争夺星核和补给前，比较短距离移动中的炮弹、爆炸和受瞄准风险。
  * 数据与训练: 只使用比赛提供的观察；没有训练参数。
- * 本版改动: 保留短撤离和中央受阻射击；一血移动余两拍时保留炮组，车身可用后先重新观察。
+ * 本版改动: 保留一血提前观察；只在原风险为零的等长近星核路线中减少首步转向。
 END */
 // Based on the official Controller example for AGX tank rsi-tank-3.1.
 // https://agx.cool/#/docs/tank
@@ -677,6 +677,36 @@ function pickupRoute(me, game, avoid, kind, maxSteps) {
   return goals.size ? route(game, me.cell, (x, y) => goals.has(key(x, y)), avoid, maxSteps) : null;
 }
 
+function nearStarRoute(me, game, avoid, rivals = []) {
+  const path = pickupRoute(me, game, avoid, 'star');
+  if (me.hp < 2 || me.effects?.boost || !path ||
+      path.dir === null || path.steps > 4) return path;
+  let chosen = path, firstTurns = turns(me.hull, path.dir);
+  if (!firstTurns) return path;
+  // Reduce initial turns only when both the original and proposed step have
+  // zero cost in the existing movement model, including strict shell contact.
+  const shells = shellRays(me, game, rivals), rays = aimRays(game, rivals), blasts = blastZones(game);
+  const safe = dir => risk(me, dir, shells, rays, blasts).cost === 0 &&
+    risk(me, dir, shells, rays, blasts, [], true).cost === 0;
+  if (!safe(path.dir)) return path;
+  const goals = new Set(game.pickups.filter(p => p.kind === 'star').map(p => key(Math.floor(p.x), Math.floor(p.y))));
+  const reserved = new Set(rivals.filter(r => r.moving).map(r => {
+    const move = committedMove(r, true);
+    return key(Math.floor(move.cx), Math.floor(move.cy));
+  }));
+  for (let dir = 0; dir < 4 && firstTurns > 0; dir++) {
+    const nextTurns = turns(me.hull, dir), cell = me.cell.map((v, i) => v + DIRS4[dir][i]);
+    if (nextTurns >= firstTurns || !game.passable(...cell) ||
+        avoid.has(key(...cell)) || reserved.has(key(...cell))) continue;
+    const rest = route(game, cell, (x, y) => goals.has(key(x, y)), avoid, path.steps - 1);
+    if (rest && rest.steps + 1 === path.steps && safe(dir)) {
+      chosen = {dir, steps: path.steps};
+      firstTurns = nextTurns;
+    }
+  }
+  return chosen;
+}
+
 // Prefer a reachable exit from close combat while the shield cannot protect
 // this step. This is a strategic route preference; visible shell risk is still
 // checked before any movement command is emitted.
@@ -858,7 +888,7 @@ function strategicPlan(me, game, nearest, shots, occupied, blast, rivals = []) {
         if (Math.hypot(x + 0.5 - r.cx, y + 0.5 - r.cy) < spacing) navigationAvoid.add(key(x, y));
   }
   if (me.ammo === 0 && (path = pickupRoute(me, game, navigationAvoid, 'ammo', 4))) return {...path, objective: 'ammo'};
-  if ((path = pickupRoute(me, game, navigationAvoid, 'star'))) {
+  if ((path = nearStarRoute(me, game, navigationAvoid, rivals))) {
     if (me.hp === 1) {
       const repair = pickupRoute(me, game, avoid, 'repair', path.steps - 1);
       if (repair) return {...repair, objective: 'repair'};
