@@ -1457,6 +1457,16 @@ function refreshOneHpBody(me, rivals, game, out) {
     out.commands.splice(first);
 }
 
+// Reobserve at the body-ready tick at two HP even when the current view
+// contains no qualifying threat. Preserve the existing short gun prefix.
+function refreshTwoHpReadyBody(me, rivals, game, out) {
+  if (me.hp !== 2 || !me.moving || me.effects?.boost || committedMove(me).remaining !== 2) return;
+  const body = c => c.type === 'go' || c.type === 'turn' || c.type === 'wait';
+  const first = out.commands.findIndex(body);
+  if (first >= 0 && first <= 2 && out.commands.slice(first).every(body))
+    out.commands.splice(first);
+}
+
 // ==== Official tank driving kit (copy at the start or end of a strategy) ====
 // The platform calls the standard act(o) entry and receives {commands, speech, loadout?}.
 // This adapter exposes onIdle(me, rivals, game) and calls it when the queue is empty.
@@ -1550,6 +1560,7 @@ function act(o) {
   skipFastOwnReturn(context[0], context[1], context[2], out);
   refreshTwoHpBody(context[0], context[1], context[2], out);
   refreshOneHpBody(context[0], context[1], context[2], out);
+  refreshTwoHpReadyBody(context[0], context[1], context[2], out);
   recordRetreatGoal(context[0], context[1], context[2], out);
   recordPossibleOwnShots(context[0], context[2], out);
   recordRetreatStep(context[0], context[1], context[2], out);
