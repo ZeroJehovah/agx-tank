@@ -2,7 +2,7 @@
  * 方法类别: 规则与状态机
  * 核心思路: 争夺星核和补给前，比较短距离移动中的炮弹、爆炸和受瞄准风险。
  * 数据与训练: 只使用比赛提供的观察；没有训练参数。
- * 本版改动: 保留一血提前观察；只在原风险为零的等长近星核路线中减少首步转向。
+ * 本版改动: 保留近星核少转向；一血移动余一拍时先完成转向，在原前进可用拍重新观察。
 END */
 // Based on the official Controller example for AGX tank rsi-tank-3.1.
 // https://agx.cool/#/docs/tank
@@ -1562,6 +1562,21 @@ const TankKit = (() => {
   }
   return {step, dirTo, tile};
 })();
+// Finish the queued hull turn, then observe when its original go was ready.
+// The one remaining movement tick keeps the first turn off this tick, so
+// dropping the final go does not add an idle tick at the decision boundary.
+function refreshOneHpTurn(me, rivals, game, out) {
+  if (me.skill !== 'shield' || me.hp !== 1 || me.effects?.boost ||
+      committedMove(me).remaining !== 1) return;
+  const first = out.commands.findIndex(c => ['go', 'turn', 'wait'].includes(c.type));
+  if (first < 0 || out.commands[first].type !== 'turn' ||
+      !out.commands.slice(0, first).every(c => ['aim', 'fire', 'skill', 'bomb'].includes(c.type))) return;
+  let end = first;
+  while (out.commands[end]?.type === 'turn') end++;
+  if (end - first > 2 || end !== out.commands.length - 1 || out.commands[end].type !== 'go') return;
+  out.commands.pop();
+}
+
 function act(o) {
   if (o.first) { retreatMemory = null; retreatSteps = []; retreatGoalMemory = null; }
   let context;
@@ -1580,6 +1595,7 @@ function act(o) {
   skipFastOwnReturn(context[0], context[1], context[2], out);
   refreshTwoHpBody(context[0], context[1], context[2], out);
   refreshOneHpBody(context[0], context[1], context[2], out);
+  refreshOneHpTurn(context[0], context[1], context[2], out);
   recordRetreatGoal(context[0], context[1], context[2], out);
   recordPossibleOwnShots(context[0], context[2], out);
   recordRetreatStep(context[0], context[1], context[2], out);
